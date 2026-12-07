@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#257de0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Subskrypcje">
+  <title>Subskrypcje</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Motyw ustawiany przed pierwszym malowaniem (bez mignięcia).
+    try {
+      var t = (JSON.parse(localStorage.getItem('subskrypcje.ui.v1') || '{}').theme) || 'auto';
+      if (t !== 'auto') document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+  <script src="js/core.js" defer></script>
+  <script src="js/sync.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#dashboard" aria-label="Subskrypcje — przegląd">
+        <img src="icon.svg" alt="" width="28" height="28">
+        <span>Subskrypcje</span>
+      </a>
+      <nav class="tabs" aria-label="Widoki">
+        <a href="#dashboard" data-view="dashboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zm0 7h6v-5H4zm10 0h6v-9h-6zm0-16v5h6V4z"/></svg>
+          <span>Przegląd</span>
+        </a>
+        <a href="#list" data-view="list">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2v2H4zm4 0h12v2H8zm-4 5h2v2H4zm4 0h12v2H8zm-4 5h2v2H4zm4 0h12v2H8z"/></svg>
+          <span>Lista</span>
+        </a>
+        <a href="#calendar" data-view="calendar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h3v18H4V4h3zm-1 8v10h12V10zm0-4v2h12V6z"/></svg>
+          <span>Kalendarz</span>
+        </a>
+        <a href="#settings" data-view="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54a7.3 7.3 0 0 0-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>
+          <span>Ustawienia</span>
+        </a>
+      </nav>
+      <div class="top-actions">
+        <button type="button" id="syncBadge" class="sync-badge" data-action="sync-badge" hidden></button>
+        <button type="button" class="btn primary" data-action="add">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
+          <span>Dodaj</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container" tabindex="-1"></main>
+
+  <!-- Formularz subskrypcji -->
+  <dialog id="subDialog" class="sheet" aria-labelledby="subDialogTitle">
+    <form id="subForm" method="dialog" novalidate>
+      <header class="sheet-head">
+        <h2 id="subDialogTitle">Nowa subskrypcja</h2>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Zamknij">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+        </button>
+      </header>
+      <div class="sheet-body form-grid">
+        <label class="field span-2">
+          <span>Nazwa *</span>
+          <input name="name" required maxlength="80" autocomplete="off" placeholder="np. Netflix">
+        </label>
+        <label class="field">
+          <span>Kwota *</span>
+          <input name="amount" required inputmode="decimal" autocomplete="off" placeholder="0,00">
+        </label>
+        <label class="field">
+          <span>Waluta</span>
+          <select name="currency"></select>
+        </label>
+        <label class="field">
+          <span>Jak często</span>
+          <select name="cycle"></select>
+        </label>
+        <label class="field">
+          <span>Data płatności *</span>
+          <input name="date" type="date" required>
+          <small>Najbliższa lub pierwsza — kolejne wyliczę sam.</small>
+        </label>
+        <label class="field">
+          <span>Kategoria</span>
+          <input name="category" list="categoryList" maxlength="40" autocomplete="off" placeholder="np. Streaming">
+        </label>
+        <label class="field">
+          <span>Metoda płatności</span>
+          <input name="paymentMethod" list="methodList" maxlength="40" autocomplete="off" placeholder="np. Karta Visa">
+        </label>
+        <label class="field">
+          <span>Status</span>
+          <select name="status"></select>
+        </label>
+        <label class="field">
+          <span>Okres próbny do</span>
+          <input name="trialEnd" type="date">
+          <small>Opcjonalnie — przypomnę przed końcem.</small>
+        </label>
+        <label class="field span-2">
+          <span>Link do konta / anulowania</span>
+          <input name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…">
+        </label>
+        <label class="field span-2">
+          <span>Notatki</span>
+          <textarea name="notes" rows="2" maxlength="500" placeholder="np. plan rodzinny, dzielę z…"></textarea>
+        </label>
+        <fieldset class="field span-2 swatches">
+          <legend>Kolor</legend>
+          <div class="swatch-row" id="swatchRow"></div>
+        </fieldset>
+        <p class="form-error span-2" id="formError" role="alert" hidden></p>
+      </div>
+      <footer class="sheet-foot">
+        <button type="button" class="btn danger-ghost" data-action="delete-sub" id="deleteBtn" hidden>Usuń</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-action="close-dialog">Anuluj</button>
+        <button type="submit" class="btn primary">Zapisz</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Potwierdzenie -->
+  <dialog id="confirmDialog" class="sheet small" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <div class="sheet-body">
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmText"></p>
+      </div>
+      <footer class="sheet-foot">
+        <span class="spacer"></span>
+        <button value="cancel" class="btn">Anuluj</button>
+        <button value="ok" class="btn primary" id="confirmOk">OK</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <datalist id="categoryList"></datalist>
+  <datalist id="methodList"></datalist>
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+</body>
+</html>
