@@ -298,8 +298,6 @@ input[aria-invalid="true"] { border-color: var(--critical); }
 .alert svg { margin-top: 1px; }
 .alert.warning { background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
 .alert.warning svg { color: var(--warning-text); }
-.alert.critical { background: var(--critical-soft); border-color: color-mix(in srgb, var(--critical) 35%, transparent); }
-.alert.critical svg { color: var(--critical-text); }
 .alert.info { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
 .alert.info svg { color: var(--accent-strong); }
 .alert .alert-text { flex: 1; }

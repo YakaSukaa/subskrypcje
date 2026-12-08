@@ -57,7 +57,6 @@
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>',
     search: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 0 1 4.8 9.6l5.3 5.3-1.4 1.4-5.3-5.3A6 6 0 1 1 10 4zm0 2a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>',
     link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14zM5 5h6v2H6v11h11v-5h2v7H4V5z"/></svg>',
-    warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22zm-1 7h2v6h-2zm0 8h2v2h-2z"/></svg>',
     bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>',
     hourglass: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h12v5l-4.5 5 4.5 5v5H6v-5l4.5-5L6 7zm2 2v2.2l4 4.4 4-4.4V4zm4 9.4-4 4.4V20h8v-2.2z"/></svg>',
     info: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm-1 8v7h2v-7zm0-3v2h2V7z"/></svg>',
@@ -381,22 +380,8 @@
     const next = unpaidUpcoming[0];
     const monthName = fmt.monthName.format(t0);
 
-    // Alerty
+    // Alerty (zaległe płatności widać na czerwono w kartach „Opłaty stałe” i „Raty i spłaty”)
     const alerts = [];
-    for (const s of subs) {
-      const late = C.overdue(s, t0);
-      if (!late.length) continue;
-      const first = late[0];
-      const unit = s.kind === 'installment' ? 'rata' : 'płatność';
-      const which = C.isLimited(s) ? `${first.n} z ${s.count}, termin` : 'termin';
-      alerts.push(`<div class="alert critical">${ICONS.warn}<div class="alert-text">
-        ${late.length === 1
-          ? `Nieopłacona ${unit} <strong>${esc(s.name)}</strong>: ${which} ${esc(fmt.day.format(first.date))} (${relDays(C.diffDays(t0, first.date))}), ${esc(money(s.amount, s.currency))}.`
-          : `<strong>${esc(s.name)}</strong>: ${late.length} ${plural(late.length, 'nieopłacona', 'nieopłacone', 'nieopłaconych')} ${unitWord(s, late.length)} po terminie, najstarsza z ${esc(fmt.day.format(first.date))}. Razem ${esc(money(s.amount * late.length, s.currency))}.`}</div>
-        ${late.length === 1
-          ? `<button class="btn sm" data-action="toggle-paid" data-id="${esc(s.id)}" data-n="${first.n}">${ICONS.check}Zapłacone</button>`
-          : `<button class="btn sm" data-action="edit" data-id="${esc(s.id)}">${s.kind === 'installment' ? 'Pokaż raty' : 'Pokaż terminy'}</button>`}</div>`);
-    }
     for (const s of subs) {
       const te = C.parseDate(s.trialEnd);
       if (!te || s.status === 'cancelled') continue;
