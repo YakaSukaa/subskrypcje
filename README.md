@@ -1,4 +1,4 @@
-# Subskrypcje 💳
+# Opłaty 💳
 
 Prywatna aplikacja webowa do ogarnięcia cyklicznych płatności: Netflix, Spotify, chmura, siłownia, raty za sprzęt, czesne, rachunki…
 

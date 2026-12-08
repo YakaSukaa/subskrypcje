@@ -1,7 +1,7 @@
 {
-  "name": "Subskrypcje",
-  "short_name": "Subskrypcje",
-  "description": "Prywatny menedżer miesięcznych subskrypcji",
+  "name": "Opłaty",
+  "short_name": "Opłaty",
+  "description": "Prywatny menedżer subskrypcji, rat i opłat stałych",
   "lang": "pl",
   "start_url": "./#dashboard",
   "scope": "./",

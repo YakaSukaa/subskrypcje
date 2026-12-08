@@ -1,5 +1,5 @@
 /*
- * Subskrypcje — logika aplikacji bez DOM.
+ * Opłaty — logika aplikacji bez DOM.
  * Działa w przeglądarce (window.SubCore) i w Node (require) — dzięki temu ma testy.
  */
 (function (root, factory) {
@@ -467,7 +467,7 @@
     const remind = settings && Number.isFinite(+settings.remindDays) ? +settings.remindDays : 3;
     const L = [
       'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Subskrypcje//PL', 'CALSCALE:GREGORIAN',
-      'METHOD:PUBLISH', 'X-WR-CALNAME:Subskrypcje',
+      'METHOD:PUBLISH', 'X-WR-CALNAME:Opłaty',
     ];
     const alarm = (text, days) => [
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(text)}`, `TRIGGER:${icsTrigger(days)}`, 'END:VALARM',

@@ -6,7 +6,7 @@
  * i parametr ?v= w index.html.
  * Zapytania do GitHuba i NBP nie są przechwytywane.
  */
-const CACHE = 'subskrypcje-v6';
+const CACHE = 'subskrypcje-v7';
 const ASSETS = [
   './', './index.html', './css/style.css', './js/core.js', './js/sync.js', './js/app.js',
   './icon.svg', './manifest.webmanifest', './icons/icon-192.png',

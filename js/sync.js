@@ -1,5 +1,5 @@
 /*
- * Subskrypcje — zapis danych w PRYWATNYM repozytorium GitHub (Contents API).
+ * Opłaty — zapis danych w PRYWATNYM repozytorium GitHub (Contents API).
  * Token zostaje wyłącznie w tej przeglądarce (localStorage) i trafia tylko do api.github.com.
  */
 (function (root) {
@@ -90,7 +90,7 @@
 
   async function writeFile(cfg, data, sha, message) {
     const body = {
-      message: message || 'Aktualizacja subskrypcji',
+      message: message || 'Aktualizacja danych',
       content: C.utf8ToBase64(JSON.stringify(data, null, 2) + '\n'),
     };
     if (sha) body.sha = sha;

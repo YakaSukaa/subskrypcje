@@ -1,5 +1,5 @@
 /*
- * Subskrypcje — interfejs.
+ * Opłaty — interfejs.
  * Dane: localStorage tej przeglądarki (+ opcjonalnie prywatne repo GitHub, patrz sync.js).
  */
 (function () {
@@ -216,7 +216,7 @@
   function commitMessage() {
     const n = data.subscriptions.filter(C.isRunning).length;
     const device = /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'telefon' : 'komputer';
-    return `Subskrypcje: ${n} ${plural(n, 'aktywna', 'aktywne', 'aktywnych')} (${device})`;
+    return `Opłaty: ${n} ${plural(n, 'aktywna', 'aktywne', 'aktywnych')} (${device})`;
   }
 
   function renderSyncBadge() {
@@ -1180,7 +1180,7 @@
         s.category, s.paymentMethod, C.isFinished(s) ? 'Spłacona' : C.STATUSES[s.status], s.trialEnd, s.url, s.notes];
     });
     const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(';')).join('\r\n');
-    download(`subskrypcje-${stampName()}.csv`, csv, 'text/csv;charset=utf-8');
+    download(`oplaty-${stampName()}.csv`, csv, 'text/csv;charset=utf-8');
   }
 
   async function importJSON(file) {
@@ -1284,10 +1284,10 @@
     'export-ics': () => {
       const active = data.subscriptions.filter(C.isRunning);
       if (!active.length) { toast('Brak aktywnych pozycji do eksportu.', 'error'); return; }
-      download(`subskrypcje-${stampName()}.ics`, C.buildICS(data.subscriptions, data.settings), 'text/calendar;charset=utf-8');
+      download(`oplaty-${stampName()}.ics`, C.buildICS(data.subscriptions, data.settings), 'text/calendar;charset=utf-8');
       toast('Pobrano plik kalendarza');
     },
-    'export-json': () => download(`subskrypcje-${stampName()}.json`, JSON.stringify(data, null, 2), 'application/json'),
+    'export-json': () => download(`oplaty-${stampName()}.json`, JSON.stringify(data, null, 2), 'application/json'),
     'import-json': () => $('#importFile').click(),
     'export-csv': exportCSV,
     wipe: async () => {
