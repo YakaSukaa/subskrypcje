@@ -549,6 +549,129 @@ dialog.sheet > form { display: flex; flex-direction: column; width: 100%; max-he
 .swatch input:checked + span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
 .swatch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 5px; }
 
+/* ============ Rodzaj pozycji (subskrypcja / raty / opłata) ============ */
+.kind-seg { display: flex; padding: 3px; gap: 2px; border-radius: 11px; background: var(--surface-3); }
+.kind-opt { flex: 1; position: relative; }
+.kind-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.kind-opt span {
+  display: block;
+  text-align: center;
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+.kind-opt input:checked + span { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.kind-opt input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.form-summary { align-self: end; margin: 0 0 4px; padding: 9px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 13.5px; line-height: 1.45; }
+.form-summary b { font-variant-numeric: tabular-nums; }
+
+/* ============ Raty: przełącznik „opłacona” ============ */
+.paid-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  min-height: 34px;
+  padding: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.paid-toggle.labeled { padding: 4px 12px 4px 5px; border: 1px solid var(--border-strong); background: var(--surface); }
+.paid-toggle .paid-box {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: var(--surface);
+  transition: background .15s, border-color .15s, transform .15s;
+}
+.paid-toggle .paid-box svg { width: 15px; height: 15px; opacity: 0; transform: scale(.5); transition: opacity .15s, transform .15s; }
+.paid-toggle:hover .paid-box { border-color: var(--good); }
+.paid-toggle:hover .paid-box svg { opacity: .35; transform: scale(1); color: var(--good-text); }
+.paid-toggle.on { color: var(--good-text); }
+.paid-toggle.on.labeled { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
+.paid-toggle.on .paid-box { background: var(--good); border-color: var(--good); }
+.paid-toggle.on .paid-box svg { opacity: 1; transform: scale(1); color: #fff; }
+.paid-toggle.late { color: var(--critical-text); }
+.paid-toggle.late .paid-box { border-color: var(--critical); }
+.paid-toggle.late.labeled { border-color: color-mix(in srgb, var(--critical) 50%, transparent); background: var(--critical-soft); }
+.paid-toggle:active .paid-box { transform: scale(.9); }
+.paid-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.progress { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.progress > span { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--good); transition: width .25s; }
+.sub-row .progress { height: 5px; margin-top: 7px; max-width: 260px; }
+.late-text { color: var(--critical-text); }
+
+/* Karta „Raty i spłaty” na przeglądzie */
+.loans-card { margin-top: 16px; }
+.loans { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.loan { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); display: flex; flex-direction: column; overflow: hidden; }
+.loan.inactive { opacity: .6; }
+.loan-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.loan-main:hover { background: var(--surface-3); }
+.loan-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.loan-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.loan-name { font-weight: 650; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loan-left { font-size: 13px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.loan-meta { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.loan-meta b { color: var(--text); font-variant-numeric: tabular-nums; }
+.loan-next { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 8px 14px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-2); background: var(--surface); }
+
+/* Raty na liście najbliższych płatności */
+.pay-row.tracked { grid-template-columns: 52px 10px minmax(0, 1fr) auto auto; }
+.pay-row.is-paid .pay-amount { color: var(--text-2); text-decoration: line-through; text-decoration-color: var(--text-3); }
+.pay-when.paid { color: var(--good-text); font-weight: 550; }
+.chip.paid { opacity: .55; }
+.chip.paid .chip-name { text-decoration: line-through; }
+
+.badge.good { background: var(--good-soft); color: var(--good-text); }
+.badge.kind { background: var(--accent-soft); color: var(--accent-strong); }
+
+/* Harmonogram rat w oknie edycji */
+.schedule { border: 1px solid var(--border); border-radius: 12px; padding: 12px 12px 6px; background: var(--surface-2); }
+.schedule-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.schedule-head h3 { font-size: 15px; font-weight: 650; margin: 0; }
+.schedule-head .muted { font-size: 13px; }
+.schedule-head b { color: var(--text); }
+.schedule .progress { margin-bottom: 8px; }
+.schedule.stale .schedule-head::after { content: 'Zapisz, aby przeliczyć harmonogram.'; flex-basis: 100%; font-size: 12.5px; color: var(--warning-text); }
+.schedule-list { list-style: none; margin: 0 -4px; padding: 0; max-height: 290px; overflow: auto; overscroll-behavior: contain; }
+.sched-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 5px 4px; border-radius: 9px; }
+.sched-row + .sched-row { border-top: 1px solid var(--border); }
+.sched-n { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); font-size: 12px; font-weight: 650; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sched-date { font-size: 14px; display: flex; flex-direction: column; min-width: 0; }
+.sched-date small { font-size: 12px; color: var(--text-2); }
+.sched-amount { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sched-row.paid .sched-n { background: var(--good-soft); color: var(--good-text); }
+.sched-row.paid .sched-date, .sched-row.paid .sched-amount { color: var(--text-2); }
+.sched-row.late .sched-date small { color: var(--critical-text); font-weight: 600; }
+.sched-actions { padding: 8px 4px 4px; }
+
 /* ============ Tooltip i toast ============ */
 .tooltip {
   position: fixed;
@@ -649,6 +772,11 @@ dialog.sheet > form { display: flex; flex-direction: column; width: 100%; max-he
   .toolbar select { flex: 1 1 140px; }
   .seg { width: 100%; overflow-x: auto; }
   .seg button { flex: 1; padding: 6px 7px; font-size: 12.5px; }
+  .pay-row.tracked { grid-template-columns: 46px 8px minmax(0, 1fr) auto auto; gap: 9px; }
+  .loan-next { flex-wrap: wrap; }
+  .sched-row { grid-template-columns: 26px minmax(0, 1fr) auto; }
+  .sched-amount { display: none; }
+  .kind-opt span { font-size: 13px; padding: 7px 4px; }
 }
 .next-inline { display: none; }
 

@@ -64,18 +64,22 @@
   <dialog id="subDialog" class="sheet" aria-labelledby="subDialogTitle">
     <form id="subForm" method="dialog" novalidate>
       <header class="sheet-head">
-        <h2 id="subDialogTitle">Nowa subskrypcja</h2>
+        <h2 id="subDialogTitle">Nowa pozycja</h2>
         <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Zamknij">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
         </button>
       </header>
       <div class="sheet-body form-grid">
+        <fieldset class="field span-2">
+          <legend>Rodzaj</legend>
+          <div class="kind-seg" id="kindRow"></div>
+        </fieldset>
         <label class="field span-2">
           <span>Nazwa *</span>
           <input name="name" required maxlength="80" autocomplete="off" placeholder="np. Netflix">
         </label>
         <label class="field">
-          <span>Kwota *</span>
+          <span id="amountLabel">Kwota *</span>
           <input name="amount" required inputmode="decimal" autocomplete="off" placeholder="0,00">
         </label>
         <label class="field">
@@ -87,10 +91,24 @@
           <select name="cycle"></select>
         </label>
         <label class="field">
-          <span>Data płatności *</span>
+          <span id="dateLabel">Data płatności *</span>
           <input name="date" type="date" required>
-          <small>Najbliższa lub pierwsza — kolejne wyliczę sam.</small>
+          <small id="dateHint">Najbliższa lub pierwsza — kolejne wyliczę sam.</small>
         </label>
+        <label class="field" id="countField">
+          <span id="countLabel">Liczba płatności</span>
+          <input name="count" type="number" min="1" max="1200" step="1" inputmode="numeric" autocomplete="off" placeholder="bez końca">
+          <small id="countHint">Puste = bez końca.</small>
+        </label>
+        <p class="form-summary" id="formSummary" hidden></p>
+        <section class="span-2 schedule" id="scheduleBox" hidden>
+          <div class="schedule-head">
+            <h3>Harmonogram rat</h3>
+            <span class="muted" id="scheduleSum"></span>
+          </div>
+          <div class="progress" id="scheduleProgress"><span></span></div>
+          <ol class="schedule-list" id="scheduleList"></ol>
+        </section>
         <label class="field">
           <span>Kategoria</span>
           <input name="category" list="categoryList" maxlength="40" autocomplete="off" placeholder="np. Streaming">
@@ -103,13 +121,13 @@
           <span>Status</span>
           <select name="status"></select>
         </label>
-        <label class="field">
+        <label class="field" id="trialField">
           <span>Okres próbny do</span>
           <input name="trialEnd" type="date">
           <small>Opcjonalnie — przypomnę przed końcem.</small>
         </label>
         <label class="field span-2">
-          <span>Link do konta / anulowania</span>
+          <span id="urlLabel">Link do konta / anulowania</span>
           <input name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…">
         </label>
         <label class="field span-2">

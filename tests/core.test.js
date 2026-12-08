@@ -156,6 +156,83 @@ test('paymentsBetween sortuje po dacie i liczy kwotę w walucie bazowej', () => 
 
 test('przykładowe dane są poprawne', () => {
   const s = C.sampleSubscriptions(D('2026-12-07'));
-  assert.equal(s.length, 10);
+  assert.equal(s.length, 12);
   assert.ok(s.every(Boolean));
+  const laptop = s.find((x) => x.kind === 'installment' && x.count === 20);
+  assert.equal(C.paidCount(laptop), 5); // raty z lipca–listopada uznane za opłacone
+  assert.equal(C.overdue(laptop, D('2026-12-07')).length, 0);
+});
+
+/* ---------- Raty ---------- */
+
+const loan = (extra) => C.normalizeSub({
+  id: 'l', name: 'Laptop', kind: 'installment', amount: 250, count: 4, cycle: 'monthly', date: '2026-10-31', ...extra,
+});
+
+test('raty: harmonogram ma dokładnie count płatności', () => {
+  const s = loan();
+  assert.deepEqual(C.schedule(s).map((r) => iso(r.date)), ['2026-10-31', '2026-11-30', '2026-12-31', '2027-01-31']);
+  assert.equal(iso(C.lastPayment(s)), '2027-01-31');
+  // po ostatniej racie nie ma kolejnych płatności
+  assert.deepEqual(C.occurrencesBetween(s, D('2026-01-01'), D('2027-12-31')).map(iso),
+    ['2026-10-31', '2026-11-30', '2026-12-31', '2027-01-31']);
+});
+
+test('raty: odhaczanie, pozostała kwota, zaległe', () => {
+  const st = C.normalizeData({}).settings;
+  let s = loan({ paid: [1] });
+  const ref = D('2026-12-07');
+  assert.equal(C.paidCount(s), 1);
+  assert.equal(C.remainingCount(s), 3);
+  assert.equal(C.remainingAmount(s, st), 750);
+  assert.deepEqual(C.overdue(s, ref).map((r) => r.n), [2]); // listopad nieodhaczony
+  // najbliższa NIEOPŁACONA od dziś — grudzień
+  assert.equal(iso(C.nextPayment(s, ref)), '2026-12-31');
+  // przełączanie
+  s = { ...s, paid: C.togglePaid(s, 2) };
+  assert.deepEqual(s.paid, [1, 2]);
+  assert.deepEqual(C.overdue(s, ref), []);
+  // opłacona z góry rata 3 → następna to styczeń
+  s = { ...s, paid: C.togglePaid(s, 3, true) };
+  assert.equal(iso(C.nextPayment(s, ref)), '2027-01-31');
+  s = { ...s, paid: C.togglePaid(s, 3) };
+  assert.deepEqual(s.paid, [1, 2]);
+  // paymentsBetween zna numer raty i jej status
+  const p = C.paymentsBetween([s], D('2026-11-01'), D('2026-12-31'), st);
+  assert.deepEqual(p.map((x) => [x.n, x.paid]), [[2, true], [3, false]]);
+  assert.equal(C.paymentsBetween([C.normalizeSub({ name: 'Sub', amount: 5, date: '2026-12-01' })], D('2026-12-01'), D('2026-12-31'), st)[0].paid, null);
+});
+
+test('raty: spłacone nie liczą się do podsumowań', () => {
+  const st = C.normalizeData({}).settings;
+  const done = loan({ paid: [1, 2, 3, 4] });
+  assert.ok(C.isFinished(done));
+  assert.equal(C.nextPayment(done, D('2026-10-01')), null);
+  const sub = C.normalizeSub({ name: 'Netflix', amount: 40, cycle: 'monthly', date: '2026-12-10' });
+  const t = C.totals([done, sub, loan({ id: 'l2', paid: [1, 2] })], st, D('2026-12-07'));
+  assert.equal(t.count, 2);
+  assert.equal(t.installments, 1);
+  assert.equal(t.monthly, 290);
+  assert.equal(t.remaining, 500);
+  // w ciągu roku: 12 × 40 zł + 2 nieopłacone raty
+  assert.equal(t.yearly, 480 + 500);
+});
+
+test('raty: normalizacja i paidBefore', () => {
+  const s = C.normalizeSub({ name: 'x', kind: 'installment', count: '3', paid: [3, 1, 1, 7, 'a', 0], date: '2026-01-15' });
+  assert.equal(s.count, 3);
+  assert.deepEqual(s.paid, [1, 3]);
+  const plain = C.normalizeSub({ name: 'y', paid: [1] });
+  assert.equal(plain.kind, 'subscription');
+  assert.equal(plain.count, 0);
+  assert.deepEqual(plain.paid, []);
+  assert.deepEqual(C.paidBefore(s, D('2026-02-20')), [1, 2]);
+});
+
+test('raty: eksport .ics z COUNT, bez spłaconych', () => {
+  const st = C.normalizeData({}).settings;
+  const ics = C.buildICS([loan(), loan({ id: 'done', name: 'Spłacony', paid: [1, 2, 3, 4] })], st, new Date('2026-12-07T10:00:00Z'));
+  assert.match(ics, /RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=28,29,30,31;BYSETPOS=-1;COUNT=4/);
+  assert.match(ics, /Rata: Laptop/);
+  assert.ok(!ics.includes('Spłacony'));
 });

@@ -25,6 +25,15 @@
     cancelled: 'Anulowana',
   };
 
+  // Rodzaj pozycji. Raty mają określoną liczbę płatności (count), reszta zwykle trwa bez końca.
+  const KINDS = {
+    subscription: 'Subskrypcja',
+    installment:  'Raty',
+    bill:         'Opłata stała',
+  };
+
+  const MAX_COUNT = 1200;
+
   const CURRENCIES = ['PLN', 'EUR', 'USD', 'GBP', 'CHF', 'CZK', 'SEK', 'NOK', 'DKK', 'HUF', 'JPY', 'CAD', 'AUD'];
 
   // Przybliżone kursy (PLN za 1 jednostkę) — nadpisywane kursami NBP.
@@ -35,7 +44,7 @@
 
   const DEFAULT_CATEGORIES = [
     'Streaming', 'Muzyka', 'Oprogramowanie', 'Chmura i dane', 'Gry', 'Zdrowie i sport',
-    'Prasa i edukacja', 'Telefon i internet', 'Dom', 'Inne',
+    'Prasa i edukacja', 'Telefon i internet', 'Dom', 'Raty i kredyty', 'Studia i kursy', 'Inne',
   ];
 
   const COLOR_COUNT = 8;
@@ -91,6 +100,8 @@
 
   const cycleOf = (sub) => CYCLES[sub.cycle] || CYCLES.monthly;
   const isActive = (sub) => (sub.status || 'active') === 'active';
+  // Ograniczona liczba płatności (raty): `date` to wtedy data PIERWSZEJ płatności.
+  const isLimited = (sub) => Number.isInteger(sub.count) && sub.count > 0;
 
   // k-ta płatność licząc od daty bazowej (zawsze od bazy — bez „dryfu” dnia miesiąca).
   function occurrence(sub, k) {
@@ -111,19 +122,76 @@
     return k;
   }
 
+  // Najbliższa płatność >= from. Dla rat: najbliższa NIEOPŁACONA (zaległe pokazują się osobno).
   function nextPayment(sub, from) {
     if (!isActive(sub) || !parseDate(sub.date)) return null;
-    return occurrence(sub, firstIndexOnOrAfter(sub, from || today()));
+    const f = from || today();
+    if (isLimited(sub)) {
+      const row = schedule(sub).find((r) => !r.paid && r.date >= f);
+      return row ? row.date : null;
+    }
+    return occurrence(sub, firstIndexOnOrAfter(sub, f));
   }
 
-  // Wszystkie płatności subskrypcji w przedziale [start, end] (włącznie).
-  function occurrencesBetween(sub, start, end) {
+  // Płatności w przedziale [start, end] (włącznie) z numerem płatności n (1, 2, 3…).
+  function numberedBetween(sub, start, end) {
     if (!isActive(sub) || !parseDate(sub.date)) return [];
+    const max = isLimited(sub) ? sub.count : Infinity;
     const out = [];
     let k = firstIndexOnOrAfter(sub, start);
-    for (let d = occurrence(sub, k); d <= end && out.length < 1000; d = occurrence(sub, ++k)) out.push(d);
+    for (let d = occurrence(sub, k); k < max && d <= end && out.length < 1000; d = occurrence(sub, ++k)) {
+      out.push({ date: d, n: k + 1 });
+    }
     return out;
   }
+
+  const occurrencesBetween = (sub, start, end) => numberedBetween(sub, start, end).map((o) => o.date);
+
+  /* ---------- Raty: opłacone / nieopłacone ---------- */
+  // Raty odhacza się ręcznie: sub.paid to lista numerów opłaconych rat (1…count).
+
+  const paidSet = (sub) => new Set(isLimited(sub) && Array.isArray(sub.paid) ? sub.paid : []);
+
+  // Pełny harmonogram rat: numer, data i czy opłacona.
+  function schedule(sub) {
+    if (!isLimited(sub) || !parseDate(sub.date)) return [];
+    const paid = paidSet(sub);
+    return Array.from({ length: sub.count }, (_, k) => ({ n: k + 1, date: occurrence(sub, k), paid: paid.has(k + 1) }));
+  }
+
+  function paidCount(sub) {
+    if (!isLimited(sub)) return 0;
+    let c = 0;
+    for (const n of paidSet(sub)) if (n >= 1 && n <= sub.count) c++;
+    return c;
+  }
+
+  const remainingCount = (sub) => (isLimited(sub) ? sub.count - paidCount(sub) : Infinity);
+  const isFinished = (sub) => isLimited(sub) && remainingCount(sub) <= 0;
+  // Aktywna i jeszcze niespłacona — tylko takie wliczają się do podsumowań.
+  const isRunning = (sub) => isActive(sub) && !isFinished(sub);
+
+  // Raty z terminem przed `ref`, których nie odhaczono.
+  function overdue(sub, ref) {
+    if (!isActive(sub)) return [];
+    const r = ref || today();
+    return schedule(sub).filter((x) => !x.paid && x.date < r);
+  }
+
+  function lastPayment(sub) {
+    return isLimited(sub) && parseDate(sub.date) ? occurrence(sub, sub.count - 1) : null;
+  }
+
+  // Zwraca nową listę opłaconych rat z przełączoną ratą n.
+  function togglePaid(sub, n, value) {
+    const set = paidSet(sub);
+    const on = value == null ? !set.has(n) : !!value;
+    if (on) set.add(n); else set.delete(n);
+    return [...set].filter((x) => x >= 1 && x <= sub.count).sort((a, b) => a - b);
+  }
+
+  // Numery rat z terminem przed `ref` — przy dodawaniu rat, które już trwają, uznajemy je za opłacone.
+  const paidBefore = (sub, ref) => schedule(sub).filter((x) => x.date < (ref || today())).map((x) => x.n);
 
   /* ---------- Pieniądze ---------- */
 
@@ -141,31 +209,48 @@
   const baseOf = (settings) => (settings && settings.baseCurrency) || 'PLN';
   const toBase = (amount, cur, settings) => convert(amount, cur || 'PLN', baseOf(settings), settings);
   const chargeInBase = (sub, settings) => toBase(Number(sub.amount) || 0, sub.currency, settings);
+  // Ile miesięcznie obciąża ta pozycja, dopóki trwa (dla rat: pełna rata, nie średnia z całego okresu).
   const monthlyCost = (sub, settings) => (chargeInBase(sub, settings) * cycleOf(sub).perYear) / 12;
-  const yearlyCost = (sub, settings) => chargeInBase(sub, settings) * cycleOf(sub).perYear;
 
+  // Koszt w ciągu najbliższych 12 miesięcy. Raty: nieopłacone z terminem w tym okresie (i zaległe).
+  function yearlyCost(sub, settings, ref) {
+    if (!isLimited(sub)) return chargeInBase(sub, settings) * cycleOf(sub).perYear;
+    const to = addDays(addMonthsClamped(ref || today(), 12), -1);
+    return chargeInBase(sub, settings) * schedule(sub).filter((x) => !x.paid && x.date <= to).length;
+  }
+
+  // Kwota pozostała do spłaty (w walucie bazowej). Pozycje bez końca: 0.
+  const remainingAmount = (sub, settings) => (isLimited(sub) ? chargeInBase(sub, settings) * remainingCount(sub) : 0);
+
+  // paid: true/false dla rat, null dla pozycji bez odhaczania (subskrypcje).
   function paymentsBetween(subs, start, end, settings) {
     const out = [];
     for (const sub of subs) {
       const amount = chargeInBase(sub, settings);
-      for (const date of occurrencesBetween(sub, start, end)) out.push({ date, sub, amount });
+      const limited = isLimited(sub);
+      const paid = paidSet(sub);
+      for (const { date, n } of numberedBetween(sub, start, end)) {
+        out.push({ date, sub, amount, n, paid: limited ? paid.has(n) : null, last: limited && n === sub.count });
+      }
     }
     out.sort((a, b) => a.date - b.date || b.amount - a.amount || a.sub.name.localeCompare(b.sub.name, 'pl'));
     return out;
   }
 
-  function totals(subs, settings) {
-    const active = subs.filter(isActive);
+  function totals(subs, settings, ref) {
+    const running = subs.filter(isRunning);
     return {
-      count: active.length,
-      monthly: sum(active.map((s) => monthlyCost(s, settings))),
-      yearly: sum(active.map((s) => yearlyCost(s, settings))),
+      count: running.length,
+      installments: running.filter(isLimited).length,
+      monthly: sum(running.map((s) => monthlyCost(s, settings))),
+      yearly: sum(running.map((s) => yearlyCost(s, settings, ref))),
+      remaining: sum(running.map((s) => remainingAmount(s, settings))),
     };
   }
 
   function byCategory(subs, settings) {
     const map = new Map();
-    for (const s of subs.filter(isActive)) {
+    for (const s of subs.filter(isRunning)) {
       const key = s.category || 'Bez kategorii';
       const e = map.get(key) || { category: key, monthly: 0, count: 0 };
       e.monthly += monthlyCost(s, settings);
@@ -205,9 +290,15 @@
     const amount = parseAmount(s.amount);
     const created = s.createdAt || nowISO();
     const str = (v) => String(v == null ? '' : v).trim();
+    const count = parseInt(s.count, 10);
     return {
       id: str(s.id) || uid(),
       name,
+      kind: KINDS[s.kind] ? s.kind : 'subscription',
+      count: count > 0 && count <= MAX_COUNT ? count : 0,
+      paid: count > 0 && count <= MAX_COUNT && Array.isArray(s.paid)
+        ? [...new Set(s.paid.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= count))].sort((a, b) => a - b)
+        : [],
       amount: Number.isFinite(amount) && amount >= 0 ? round2(amount) : 0,
       currency: CURRENCIES.includes(s.currency) ? s.currency : 'PLN',
       cycle: CYCLES[s.cycle] ? s.cycle : 'monthly',
@@ -328,6 +419,8 @@
     return rule;
   }
 
+  const rruleWithCount = (sub) => rruleFor(sub) + (isLimited(sub) ? `;COUNT=${sub.count}` : '');
+
   function buildICS(subs, settings, now) {
     const stamp = icsStamp(now || new Date());
     const remind = settings && Number.isFinite(+settings.remindDays) ? +settings.remindDays : 3;
@@ -339,12 +432,15 @@
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(text)}`, `TRIGGER:${icsTrigger(days)}`, 'END:VALARM',
     ];
     for (const sub of subs) {
-      if (!isActive(sub)) continue;
+      if (!isRunning(sub)) continue;
       const start = parseDate(sub.date);
       if (!start) continue;
       const price = formatMoney(sub.amount, sub.currency);
+      const last = lastPayment(sub);
+      const title = sub.kind === 'installment' ? `🧾 Rata: ${sub.name} — ${price}` : `💳 ${sub.name} — ${price}`;
       const desc = [
         `Kwota: ${price} (${cycleOf(sub).label.toLowerCase()})`,
+        last ? `Liczba płatności: ${sub.count}, ostatnia: ${toISODate(last)}` : '',
         sub.paymentMethod ? `Płatność: ${sub.paymentMethod}` : '',
         sub.category ? `Kategoria: ${sub.category}` : '',
         sub.url ? `Zarządzaj: ${sub.url}` : '',
@@ -356,8 +452,8 @@
         `DTSTAMP:${stamp}`,
         `DTSTART;VALUE=DATE:${icsDate(start)}`,
         `DTEND;VALUE=DATE:${icsDate(addDays(start, 1))}`,
-        `RRULE:${rruleFor(sub)}`,
-        `SUMMARY:${icsEscape(`💳 ${sub.name} — ${price}`)}`,
+        `RRULE:${rruleWithCount(sub)}`,
+        `SUMMARY:${icsEscape(title)}`,
         `DESCRIPTION:${icsEscape(desc)}`,
         'TRANSP:TRANSPARENT',
         ...alarm(`Płatność za ${sub.name}: ${price}`, remind),
@@ -417,16 +513,23 @@
       { name: 'Disney+', amount: 37.99, cycle: 'monthly', date: d(15), category: 'Streaming', status: 'paused', color: 7 },
       { name: 'Duolingo Super', amount: 239.99, cycle: 'yearly', date: d(40), category: 'Prasa i edukacja', status: 'cancelled', color: 2 },
       { name: 'Max', amount: 29.99, cycle: 'monthly', date: d(5), category: 'Streaming', trialEnd: d(4), paymentMethod: 'Karta Visa', color: 3 },
+      { name: 'Laptop (raty 0%)', kind: 'installment', count: 20, amount: 249, cycle: 'monthly', date: m(-5, 18), category: 'Raty i kredyty', paymentMethod: 'Przelew', color: 1 },
+      { name: 'Czesne — studia', kind: 'installment', count: 10, amount: 690, cycle: 'monthly', date: toISODate(new Date(t.getMonth() >= 9 ? t.getFullYear() : t.getFullYear() - 1, 9, 10)), category: 'Studia i kursy', paymentMethod: 'Przelew', color: 6 },
     ];
-    return rows.map((r, i) => normalizeSub(Object.assign({ id: uid(), currency: 'PLN', createdAt: stamp, updatedAt: stamp }, r), i));
+    return rows.map((r, i) => {
+      const s = normalizeSub(Object.assign({ id: uid(), currency: 'PLN', createdAt: stamp, updatedAt: stamp }, r), i);
+      if (isLimited(s)) s.paid = paidBefore(s, t);
+      return s;
+    });
   }
 
   return {
-    CYCLES, STATUSES, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, COLOR_COUNT,
+    CYCLES, STATUSES, KINDS, MAX_COUNT, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, COLOR_COUNT,
     uid, nowISO, round2, sum, parseAmount,
     parseDate, toISODate, today, daysInMonth, addDays, diffDays, addMonthsClamped,
-    isActive, occurrence, nextPayment, occurrencesBetween, paymentsBetween,
-    rateOf, convert, toBase, chargeInBase, monthlyCost, yearlyCost, totals, byCategory, formatMoney,
+    isActive, isLimited, occurrence, nextPayment, occurrencesBetween, paymentsBetween,
+    schedule, paidCount, remainingCount, isFinished, isRunning, overdue, lastPayment, togglePaid, paidBefore,
+    rateOf, convert, toBase, chargeInBase, monthlyCost, yearlyCost, remainingAmount, totals, byCategory, formatMoney,
     defaultSettings, normalizeSub, normalizeData, mergeData,
     buildICS, icsFold, utf8ToBase64, base64ToUtf8, sampleSubscriptions,
   };

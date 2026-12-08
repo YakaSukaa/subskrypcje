@@ -3,7 +3,7 @@
  * Strategia „najpierw sieć” — po każdej aktualizacji w repo od razu widać nową wersję.
  * Zapytania do GitHuba i NBP nie są przechwytywane.
  */
-const CACHE = 'subskrypcje-v1';
+const CACHE = 'subskrypcje-v2';
 const ASSETS = [
   './', './index.html', './css/style.css', './js/core.js', './js/sync.js', './js/app.js',
   './icon.svg', './manifest.webmanifest', './icons/icon-192.png',

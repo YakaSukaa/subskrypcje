@@ -1,10 +1,14 @@
 # Subskrypcje 💳
 
-Prywatna aplikacja webowa do ogarnięcia cyklicznych płatności: Netflix, Spotify, chmura, siłownia, aplikacje…
+Prywatna aplikacja webowa do ogarnięcia cyklicznych płatności: Netflix, Spotify, chmura, siłownia, raty za sprzęt, czesne, rachunki…
 
-- **Przegląd**: ile wydajesz średnio miesięcznie i rocznie, ile w bieżącym miesiącu (i ile jeszcze zostało), najbliższe płatności, wydatki według kategorii
-- **Alerty**: płatność za X dni, koniec okresu próbnego (żeby zdążyć zrezygnować)
-- **Lista**: wyszukiwanie, filtry (aktywne / wstrzymane / anulowane, kategoria), sortowanie
+- **Trzy rodzaje pozycji**: subskrypcja, raty (określona liczba płatności) i opłata stała (czynsz, prąd, czesne)
+- **Raty**: harmonogram wszystkich rat, przy każdej przełącznik **opłacona / do zapłaty**, pasek postępu
+  („opłacone 6 z 20”), kwota pozostała do spłaty i data ostatniej raty. Nieodhaczona rata po terminie
+  pokazuje się jako zaległa. Przy dodawaniu rat, które już trwają, wcześniejsze raty są od razu oznaczane jako opłacone.
+- **Przegląd**: ile wydajesz średnio miesięcznie i w ciągu roku, ile zostało do spłaty, ile w bieżącym miesiącu (i ile jeszcze do zapłaty), najbliższe płatności, wydatki według kategorii
+- **Alerty**: zaległa rata, płatność za X dni, koniec okresu próbnego (żeby zdążyć zrezygnować)
+- **Lista**: wyszukiwanie, filtry (rodzaj, aktywne / wstrzymane / anulowane, kategoria), sortowanie
 - **Kalendarz**: miesięczna siatka z płatnościami i sumą na dzień oraz na miesiąc
 - **Cykle**: co tydzień, co miesiąc, co 3 i co 6 miesięcy, co rok (31. dzień → ostatni dzień krótszego miesiąca)
 - **Waluty**: PLN, EUR, USD, GBP i inne, z kursami średnimi NBP pobieranymi automatycznie
@@ -51,7 +55,7 @@ Każdy zapis to commit w repo z danymi, więc masz pełną historię zmian i mo�
 
 ```bash
 python3 -m http.server 8000   # potem http://localhost:8000
-node --test tests/*.test.js   # testy logiki (daty, waluty, łączenie danych, .ics)
+node --test tests/*.test.js   # testy logiki (daty, waluty, raty, łączenie danych, .ics)
 ```
 
 ## Struktura

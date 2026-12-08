@@ -64,7 +64,31 @@
     card: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v2h16V7zm0 5v5h16v-5zm2 2h5v1.5H6z"/></svg>',
     chevL: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 6.4 14 5l-7 7 7 7 1.4-1.4L9.8 12z"/></svg>',
     chevR: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 6.4 10 5l7 7-7 7-1.4-1.4 5.6-5.6z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z"/></svg>',
   };
+
+  /* ---------- Raty: przełącznik „opłacona / do zapłaty” ---------- */
+
+  const unitWord = (sub, n) => (sub.kind === 'installment'
+    ? plural(n, 'rata', 'raty', 'rat')
+    : plural(n, 'płatność', 'płatności', 'płatności'));
+
+  function paidToggle(sub, n, date, withLabel) {
+    const on = sub.paid.includes(n);
+    const late = !on && date && date < C.today();
+    const what = `${sub.name}: ${sub.kind === 'installment' ? 'rata' : 'płatność'} ${n} z ${sub.count}${date ? ', ' + fmt.full.format(date) : ''}`;
+    return `<button type="button" class="paid-toggle${on ? ' on' : ''}${late ? ' late' : ''}${withLabel ? ' labeled' : ''}"
+        data-action="toggle-paid" data-id="${esc(sub.id)}" data-n="${n}" aria-pressed="${on}"
+        aria-label="${esc(what)} — opłacona" title="${on ? 'Opłacona — kliknij, aby cofnąć' : 'Kliknij, gdy zapłacisz'}">
+      <span class="paid-box">${ICONS.check}</span>${withLabel ? `<span class="paid-text">${on ? 'Opłacona' : late ? 'Zaległa' : 'Do zapłaty'}</span>` : ''}
+    </button>`;
+  }
+
+  function progressBar(sub) {
+    const pct = sub.count ? Math.round((C.paidCount(sub) / sub.count) * 100) : 0;
+    return `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${sub.count}" aria-valuenow="${C.paidCount(sub)}"
+      aria-label="Opłacone ${C.paidCount(sub)} z ${sub.count}"><span style="width:${pct}%"></span></div>`;
+  }
 
   /* ---------- Stan ---------- */
 
@@ -84,7 +108,7 @@
     readJSON(LS_SYNC, {}),
   );
   const ui = Object.assign(
-    { theme: 'auto', status: 'active', category: '', sort: 'next', q: '', ratesCheckedAt: null },
+    { theme: 'auto', status: 'active', category: '', kind: '', sort: 'next', q: '', ratesCheckedAt: null },
     readJSON(LS_UI, {}),
   );
   let view = 'dashboard';
@@ -188,7 +212,7 @@
   }
 
   function commitMessage() {
-    const n = data.subscriptions.filter(C.isActive).length;
+    const n = data.subscriptions.filter(C.isRunning).length;
     const device = /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'telefon' : 'komputer';
     return `Subskrypcje: ${n} ${plural(n, 'aktywna', 'aktywne', 'aktywnych')} (${device})`;
   }
@@ -324,11 +348,11 @@
     return `
       <section class="empty">
         <div class="empty-icon">${ICONS.card}</div>
-        <h1>Ogarnijmy Twoje subskrypcje</h1>
-        <p>Dodaj wszystko, za co płacisz cyklicznie — streaming, chmurę, siłownię, aplikacje.
-        Policzę, ile wydajesz miesięcznie i rocznie, i przypomnę o najbliższych płatnościach.</p>
+        <h1>Ogarnijmy Twoje płatności</h1>
+        <p>Dodaj wszystko, za co płacisz cyklicznie: streaming, chmurę, siłownię, raty za komputer, czesne, rachunki.
+        Policzę, ile wydajesz miesięcznie i rocznie, ile zostało do spłaty, i przypomnę o najbliższych płatnościach.</p>
         <div class="actions">
-          <button class="btn primary" data-action="add">${ICONS.plus}Dodaj pierwszą subskrypcję</button>
+          <button class="btn primary" data-action="add">${ICONS.plus}Dodaj pierwszą pozycję</button>
           <button class="btn" data-action="load-sample">Pokaż na przykładowych danych</button>
         </div>
       </section>`;
@@ -341,19 +365,34 @@
     if (!subs.length) return emptyState();
     const st = data.settings;
     const t0 = C.today();
-    const tot = C.totals(subs, st);
+    const tot = C.totals(subs, st, t0);
     const mStart = new Date(t0.getFullYear(), t0.getMonth(), 1);
     const mEnd = new Date(t0.getFullYear(), t0.getMonth() + 1, 0);
     const monthPays = C.paymentsBetween(subs, mStart, mEnd, st);
     const monthTotal = C.sum(monthPays.map((p) => p.amount));
-    const leftPays = monthPays.filter((p) => p.date >= t0);
+    // Do zapłaty: subskrypcje od dziś, raty — wszystkie nieodhaczone w tym miesiącu.
+    const leftPays = monthPays.filter((p) => (p.paid === null ? p.date >= t0 : !p.paid));
     const left = C.sum(leftPays.map((p) => p.amount));
     const upcoming = C.paymentsBetween(subs, t0, C.addDays(t0, 30), st);
-    const next = upcoming[0];
+    const unpaidUpcoming = upcoming.filter((p) => !p.paid);
+    const next = unpaidUpcoming[0];
     const monthName = fmt.monthName.format(t0);
 
     // Alerty
     const alerts = [];
+    for (const s of subs) {
+      const late = C.overdue(s, t0);
+      if (!late.length) continue;
+      const first = late[0];
+      const unit = s.kind === 'installment' ? 'rata' : 'płatność';
+      alerts.push(`<div class="alert critical">${ICONS.warn}<div class="alert-text">
+        ${late.length === 1
+          ? `Nieopłacona ${unit} <strong>${esc(s.name)}</strong>: ${first.n} z ${s.count}, termin ${esc(fmt.day.format(first.date))} (${relDays(C.diffDays(t0, first.date))}), ${esc(money(s.amount, s.currency))}.`
+          : `<strong>${esc(s.name)}</strong>: ${late.length} ${plural(late.length, 'nieopłacona', 'nieopłacone', 'nieopłaconych')} ${unitWord(s, late.length)}, najstarsza z ${esc(fmt.day.format(first.date))}. Razem ${esc(money(s.amount * late.length, s.currency))}.`}</div>
+        ${late.length === 1
+          ? `<button class="btn sm" data-action="toggle-paid" data-id="${esc(s.id)}" data-n="${first.n}">${ICONS.check}Zapłacone</button>`
+          : `<button class="btn sm" data-action="edit" data-id="${esc(s.id)}">Pokaż raty</button>`}</div>`);
+    }
     for (const s of subs) {
       const te = C.parseDate(s.trialEnd);
       if (!te || s.status === 'cancelled') continue;
@@ -365,7 +404,7 @@
           <button class="btn sm" data-action="edit" data-id="${esc(s.id)}">Edytuj</button></div>`);
       }
     }
-    const soon = upcoming.filter((p) => C.diffDays(t0, p.date) <= st.remindDays);
+    const soon = unpaidUpcoming.filter((p) => C.diffDays(t0, p.date) <= st.remindDays);
     if (soon.length) {
       const items = soon.map((p) => `<strong>${esc(p.sub.name)}</strong> ${relDays(C.diffDays(t0, p.date))} (${esc(money(p.sub.amount, p.sub.currency))})`);
       alerts.push(`<div class="alert info">${ICONS.bell}<div class="alert-text">
@@ -391,12 +430,12 @@
         <div class="stat hero">
           <div class="stat-label">Średnio miesięcznie</div>
           <div class="stat-value">${esc(money(tot.monthly))}</div>
-          <div class="stat-sub">${tot.count} ${plural(tot.count, 'aktywna subskrypcja', 'aktywne subskrypcje', 'aktywnych subskrypcji')}</div>
+          <div class="stat-sub">${tot.count} ${plural(tot.count, 'aktywna pozycja', 'aktywne pozycje', 'aktywnych pozycji')}${tot.installments ? ` · w tym ${tot.installments} na raty` : ''}</div>
         </div>
         <div class="stat">
-          <div class="stat-label">Rocznie</div>
-          <div class="stat-value">${esc(money(tot.yearly))}</div>
-          <div class="stat-sub">≈ ${esc(money(tot.yearly / 365))} dziennie</div>
+          <div class="stat-label">${tot.remaining ? 'Do spłaty (raty)' : 'Rocznie'}</div>
+          <div class="stat-value">${esc(money(tot.remaining || tot.yearly))}</div>
+          <div class="stat-sub">${tot.remaining ? `w ciągu roku wydasz ${esc(money(tot.yearly))}` : `≈ ${esc(money(tot.yearly / 365))} dziennie`}</div>
         </div>
         <div class="stat">
           <div class="stat-label">W ${esc(locMonth(monthName))}</div>
@@ -414,11 +453,13 @@
 
       ${alerts.length ? `<section class="alerts">${alerts.join('')}</section>` : ''}
 
+      ${renderLoans(subs, t0)}
+
       <div class="grid-2">
         <section class="card">
           <div class="card-head">
             <h2>Najbliższe płatności</h2>
-            <span class="muted">30 dni · ${esc(money(C.sum(upcoming.map((p) => p.amount))))}</span>
+            <span class="muted">30 dni · ${esc(money(C.sum(unpaidUpcoming.map((p) => p.amount))))}</span>
           </div>
           ${upcoming.length ? `<ul class="pay-list">${upcoming.slice(0, 12).map(payRow).join('')}</ul>
             ${upcoming.length > 12 ? `<div class="actions"><a class="btn ghost sm" href="#calendar">Zobacz wszystkie w kalendarzu</a></div>` : ''}`
@@ -432,13 +473,13 @@
           </div>
           ${cats.length ? `<div class="bars">${cats.map((c) => {
             const share = tot.monthly ? Math.round((c.monthly / tot.monthly) * 100) : 0;
-            const tipHtml = `<b>${esc(c.category)}</b><br>${esc(money(c.monthly))} / mies. · ${esc(money(c.monthly * 12))} / rok<br>${c.count} ${plural(c.count, 'subskrypcja', 'subskrypcje', 'subskrypcji')} · ${share}% wydatków`;
+            const tipHtml = `<b>${esc(c.category)}</b><br>${esc(money(c.monthly))} / mies. · ${esc(money(c.monthly * 12))} / rok<br>${c.count} ${plural(c.count, 'pozycja', 'pozycje', 'pozycji')} · ${share}% wydatków`;
             return `<div class="bar-row" data-tip="${esc(tipHtml)}">
               <span class="bar-label">${esc(c.category)}</span>
               <span class="bar-track"><span class="bar-fill" style="width:${Math.max(1, (c.monthly / maxCat) * 100).toFixed(1)}%"></span></span>
               <span class="bar-value">${esc(money(c.monthly))}</span>
             </div>`;
-          }).join('')}</div>` : '<p class="muted">Brak aktywnych subskrypcji.</p>'}
+          }).join('')}</div>` : '<p class="muted">Brak aktywnych pozycji.</p>'}
           ${(cancelled.length || paused.length) ? `<div class="chart-foot">
             ${cancelled.length ? `<span>${ICONS.piggy.replace('<svg', '<svg style="width:15px;height:15px;vertical-align:-3px;margin-right:4px"')}Anulowane oszczędzają <b>${esc(money(saved))}</b> / mies.</span>` : ''}
             ${paused.length ? `<span>Wstrzymane: ${paused.length}</span>` : ''}
@@ -456,19 +497,62 @@
     return map[name] || name;
   }
 
+  // Karta „Raty i spłaty”: postęp każdej pozycji z ograniczoną liczbą płatności.
+  function renderLoans(subs, t0) {
+    const loans = subs.filter((s) => C.isLimited(s) && s.status !== 'cancelled');
+    if (!loans.length) return '';
+    const running = loans.filter((s) => !C.isFinished(s));
+    const done = loans.length - running.length;
+    const st = data.settings;
+    const endOf = (s) => (C.lastPayment(s) || t0).getTime();
+    const items = running.sort((a, b) => endOf(a) - endOf(b)).map((s) => {
+      const paid = C.paidCount(s);
+      const last = C.lastPayment(s);
+      const nextRow = C.schedule(s).find((r) => !r.paid);
+      const left = C.remainingAmount(s, st);
+      return `<div class="loan k${s.color}${s.status === 'paused' ? ' inactive' : ''}">
+        <button type="button" class="loan-main" data-action="edit" data-id="${esc(s.id)}" aria-label="Edytuj ${esc(s.name)}">
+          <span class="loan-top"><span class="dot"></span><span class="loan-name">${esc(s.name)}</span>
+            <span class="loan-left">zostało ${esc(money(left))}</span></span>
+          ${progressBar(s)}
+          <span class="loan-meta"><span>Opłacone <b>${paid} z ${s.count}</b> ${unitWord(s, s.count)}</span>
+            <span>${last ? `koniec: ${esc(fmt.monthYear.format(last))}` : ''}</span></span>
+        </button>
+        ${nextRow ? `<div class="loan-next">
+          <span>${nextRow.date < t0 ? '<b class="late-text">Zaległa</b>' : 'Następna'}: ${s.kind === 'installment' ? 'rata' : 'płatność'} ${nextRow.n} · ${esc(dateWithYear(nextRow.date))} · ${esc(money(s.amount, s.currency))}</span>
+          ${paidToggle(s, nextRow.n, nextRow.date, true)}
+        </div>` : ''}
+      </div>`;
+    });
+    return `<section class="card loans-card">
+      <div class="card-head">
+        <h2>Raty i spłaty</h2>
+        <span class="muted">${running.length ? `do spłaty ${esc(money(C.sum(running.map((s) => C.remainingAmount(s, st)))))}` : ''}${done ? `${running.length ? ' · ' : ''}spłacone: ${done}` : ''}</span>
+      </div>
+      ${items.length ? `<div class="loans">${items.join('')}</div>` : `<p class="muted">Wszystko spłacone. 🎉</p>`}
+    </section>`;
+  }
+
   function payRow(p) {
     const t0 = C.today();
     const dd = C.diffDays(t0, p.date);
-    const cls = dd === 0 ? 'today' : dd <= data.settings.remindDays ? 'soon' : '';
+    const tracked = p.paid !== null;
+    const cls = p.paid ? 'paid' : dd === 0 ? 'today' : dd <= data.settings.remindDays ? 'soon' : '';
     const foreign = p.sub.currency !== data.settings.baseCurrency;
-    return `<li class="pay-row" data-action="edit" data-id="${esc(p.sub.id)}" tabindex="0" role="button">
+    const when = [
+      p.paid ? 'opłacona' : relDays(dd),
+      tracked ? `${p.sub.kind === 'installment' ? 'rata' : 'płatność'} ${p.n}/${p.sub.count}${p.last ? ' (ostatnia)' : ''}` : '',
+      !tracked && p.sub.paymentMethod ? esc(p.sub.paymentMethod) : '',
+    ].filter(Boolean).join(' · ');
+    return `<li class="pay-row${tracked ? ' tracked' : ''}${p.paid ? ' is-paid' : ''}" data-action="edit" data-id="${esc(p.sub.id)}" tabindex="0" role="button">
       <span class="pay-date"><b>${p.date.getDate()}</b><span>${esc(fmt.weekdayShort.format(p.date).replace('.', ''))}</span></span>
       <span class="dot k${p.sub.color}"></span>
       <span style="min-width:0">
         <div class="pay-name">${esc(p.sub.name)}</div>
-        <div class="pay-when ${cls}">${relDays(dd)}${p.sub.paymentMethod ? ' · ' + esc(p.sub.paymentMethod) : ''}</div>
+        <div class="pay-when ${cls}">${when}</div>
       </span>
       <span class="pay-amount">${esc(money(p.sub.amount, p.sub.currency))}${foreign ? `<small>≈ ${esc(money(p.amount))}</small>` : ''}</span>
+      ${tracked ? paidToggle(p.sub, p.n, p.date, false) : ''}
     </li>`;
   }
 
@@ -482,10 +566,15 @@
     const seg = [['active', 'Aktywne'], ['paused', 'Wstrzymane'], ['cancelled', 'Anulowane'], ['all', 'Wszystkie']];
     return `
       <div class="page-head">
-        <div><h1>Subskrypcje</h1><p>Kliknij pozycję, aby ją edytować.</p></div>
+        <div><h1>Lista płatności</h1><p>Kliknij pozycję, aby ją edytować.</p></div>
       </div>
       <div class="toolbar">
         <label class="search">${ICONS.search}<input type="search" id="q" placeholder="Szukaj po nazwie, kategorii, notatce…" value="${esc(ui.q)}" aria-label="Szukaj"></label>
+        <select id="kindFilter" aria-label="Rodzaj">
+          <option value="">Wszystkie rodzaje</option>
+          ${[['subscription', 'Subskrypcje'], ['installment', 'Raty'], ['bill', 'Opłaty stałe']]
+            .map(([v, l]) => `<option value="${v}" ${ui.kind === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
         <select id="catFilter" aria-label="Kategoria">
           <option value="">Wszystkie kategorie</option>
           ${cats.map((c) => `<option ${c === ui.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}
@@ -506,6 +595,7 @@
     const q = ui.q.trim().toLocaleLowerCase('pl');
     let list = data.subscriptions.filter((s) =>
       (ui.status === 'all' || s.status === ui.status) &&
+      (!ui.kind || s.kind === ui.kind) &&
       (!ui.category || s.category === ui.category) &&
       (!q || [s.name, s.category, s.paymentMethod, s.notes].join(' ').toLocaleLowerCase('pl').includes(q)));
     const t0 = C.today();
@@ -534,33 +624,46 @@
       const next = C.nextPayment(s, t0);
       const foreign = s.currency !== st.baseCurrency;
       const monthly = C.monthlyCost(s, st);
+      const limited = C.isLimited(s);
+      const finished = C.isFinished(s);
+      const late = C.overdue(s, t0).length;
       const badges = [];
+      if (s.kind === 'installment') badges.push('<span class="badge kind">raty</span>');
+      if (s.kind === 'bill') badges.push('<span class="badge kind">opłata</span>');
       if (s.status === 'paused') badges.push('<span class="badge">Wstrzymana</span>');
       if (s.status === 'cancelled') badges.push('<span class="badge cancelled">Anulowana</span>');
+      if (finished) badges.push(`<span class="badge good">${ICONS.check}Spłacone</span>`);
+      else if (late) badges.push(`<span class="badge cancelled">zaległe: ${late}</span>`);
       const te = C.parseDate(s.trialEnd);
       if (te && C.diffDays(t0, te) >= 0 && s.status !== 'cancelled') badges.push(`<span class="badge trial">próbny do ${esc(fmt.day.format(te))}</span>`);
-      const meta = [s.category, s.paymentMethod].filter(Boolean).map(esc).join(' · ');
+      const meta = [limited ? `opłacone ${C.paidCount(s)}/${s.count}` : '', s.category, s.paymentMethod].filter(Boolean).map(esc).join(' · ');
       const nextTxt = next ? `${esc(dateWithYear(next))}` : '—';
-      const nextRel = next ? relDays(C.diffDays(t0, next)) : (s.status === 'active' ? '' : esc(C.STATUSES[s.status].toLowerCase()));
-      return `<div class="sub-row k${s.color} ${s.status !== 'active' ? 'inactive' : ''}" data-action="edit" data-id="${esc(s.id)}" tabindex="0" role="button" aria-label="Edytuj ${esc(s.name)}">
+      const nextRel = next ? relDays(C.diffDays(t0, next))
+        : finished ? 'spłacone'
+        : (s.status === 'active' ? '' : esc(C.STATUSES[s.status].toLowerCase()));
+      const amountSub = limited
+        ? (finished ? 'spłacone' : `zostało ${esc(money(C.remainingAmount(s, st)))}`)
+        : (s.cycle === 'monthly' && !foreign ? esc(C.CYCLES[s.cycle].short) : `≈ ${esc(money(monthly))} / mies.`);
+      return `<div class="sub-row k${s.color} ${s.status !== 'active' || finished ? 'inactive' : ''}" data-action="edit" data-id="${esc(s.id)}" tabindex="0" role="button" aria-label="Edytuj ${esc(s.name)}">
         <span class="sub-stripe"></span>
         <span style="min-width:0">
           <span class="sub-title"><span class="sub-name">${esc(s.name)}</span>${badges.join('')}
             ${s.url ? `<a class="sub-link" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="Otwórz stronę konta" data-stop>${ICONS.link}</a>` : ''}</span>
           <div class="sub-meta">${meta || '&nbsp;'}<span class="next-inline">${next ? `${meta ? ' · ' : ''}${nextRel}` : ''}</span></div>
+          ${limited && !finished ? progressBar(s) : ''}
         </span>
-        <span class="sub-cycle">${esc(C.CYCLES[s.cycle].label)}</span>
+        <span class="sub-cycle">${esc(C.CYCLES[s.cycle].label)}${limited ? `<br>${s.count} ${unitWord(s, s.count)}` : ''}</span>
         <span class="sub-next"><span>${nextTxt}</span><small>${nextRel}</small></span>
-        <span class="sub-amount"><strong>${esc(money(s.amount, s.currency))}</strong>
-          <small>${s.cycle === 'monthly' && !foreign ? esc(C.CYCLES[s.cycle].short) : `≈ ${esc(money(monthly))} / mies.`}</small></span>
+        <span class="sub-amount"><strong>${esc(money(s.amount, s.currency))}</strong><small>${amountSub}</small></span>
       </div>`;
     });
-    const active = list.filter(C.isActive);
-    const m = C.sum(active.map((s) => C.monthlyCost(s, st)));
+    const running = list.filter(C.isRunning);
+    const m = C.sum(running.map((s) => C.monthlyCost(s, st)));
+    const y = C.sum(running.map((s) => C.yearlyCost(s, st, t0)));
     body.innerHTML = rows.join('') + `
       <div class="list-foot">
-        <span>${list.length} ${plural(list.length, 'pozycja', 'pozycje', 'pozycji')}${active.length !== list.length ? ` (aktywnych: ${active.length})` : ''}</span>
-        <span>Razem: <b>${esc(money(m))}</b> / mies. · <b>${esc(money(m * 12))}</b> / rok</span>
+        <span>${list.length} ${plural(list.length, 'pozycja', 'pozycje', 'pozycji')}${running.length !== list.length ? ` (aktywnych: ${running.length})` : ''}</span>
+        <span>Razem: <b>${esc(money(m))}</b> / mies. · <b>${esc(money(y))}</b> w ciągu roku</span>
       </div>`;
   }
 
@@ -595,9 +698,10 @@
       const list = byDay.get(iso) || [];
       const out = d.getMonth() !== m;
       const dayTotal = C.sum(list.map((p) => p.amount));
-      const chips = list.slice(0, 3).map((p) => `<span class="chip k${p.sub.color}"><span class="dot"></span><span class="chip-name">${esc(p.sub.name)}</span></span>`).join('');
+      const chips = list.slice(0, 3).map((p) => `<span class="chip k${p.sub.color}${p.paid ? ' paid' : ''}"><span class="dot"></span><span class="chip-name">${p.paid ? '✓ ' : ''}${esc(p.sub.name)}</span></span>`).join('');
+      const state = (p) => (p.paid === true ? ' ✓ opłacona' : p.paid === false ? ` (rata ${p.n}/${p.sub.count}, do zapłaty)` : '');
       const tipHtml = list.length
-        ? `<b>${esc(cap(fmt.dayLong.format(d)))}</b><br>` + list.map((p) => `${esc(p.sub.name)}: ${esc(money(p.sub.amount, p.sub.currency))}`).join('<br>') + (list.length > 1 ? `<br><b>Razem: ${esc(money(dayTotal))}</b>` : '')
+        ? `<b>${esc(cap(fmt.dayLong.format(d)))}</b><br>` + list.map((p) => `${esc(p.sub.name)}: ${esc(money(p.sub.amount, p.sub.currency))}${state(p)}`).join('<br>') + (list.length > 1 ? `<br><b>Razem: ${esc(money(dayTotal))}</b>` : '')
         : '';
       grid += `<button type="button" class="cal-day ${out ? 'out' : ''} ${iso === todayIso ? 'today' : ''} ${iso === calSelected ? 'selected' : ''}"
           data-action="pick-day" data-date="${iso}" ${tipHtml ? `data-tip="${esc(tipHtml)}"` : ''}
@@ -739,7 +843,90 @@
   const dlg = $('#subDialog');
   const form = $('#subForm');
 
+  const KIND_UI = {
+    subscription: {
+      name: 'np. Netflix', amount: 'Kwota *', date: 'Data płatności *',
+      dateHint: 'Najbliższa lub pierwsza — kolejne wyliczę sam.',
+      count: 'Liczba płatności', countHint: 'Puste = bez końca. Jeśli wpiszesz liczbę, podaj datę pierwszej płatności.',
+      url: 'Link do konta / anulowania', trial: true,
+    },
+    installment: {
+      name: 'np. Laptop, czesne za semestr', amount: 'Kwota raty *', date: 'Data pierwszej raty *',
+      dateHint: 'Kolejne raty wyliczę sam.', count: 'Liczba rat *', countHint: 'Ile rat łącznie, np. 10 albo 24.',
+      url: 'Link (sklep, bank, uczelnia)', trial: false,
+    },
+    bill: {
+      name: 'np. Czynsz, prąd, czesne', amount: 'Kwota *', date: 'Data płatności *',
+      dateHint: 'Najbliższa lub pierwsza — kolejne wyliczę sam.',
+      count: 'Liczba płatności', countHint: 'Puste = bez końca. Jeśli wpiszesz liczbę, podaj datę pierwszej płatności.',
+      url: 'Link (np. do konta u dostawcy)', trial: false,
+    },
+  };
+
+  const formKind = () => { const r = form.querySelector('input[name="kind"]:checked'); return r ? r.value : 'subscription'; };
+
+  function updateKindUI() {
+    const k = KIND_UI[formKind()];
+    form.name.placeholder = k.name;
+    $('#amountLabel').textContent = k.amount;
+    $('#dateLabel').textContent = k.date;
+    $('#dateHint').textContent = k.dateHint;
+    $('#countLabel').textContent = k.count;
+    $('#countHint').textContent = k.countHint;
+    $('#urlLabel').textContent = k.url;
+    form.count.required = formKind() === 'installment';
+    form.count.placeholder = formKind() === 'installment' ? 'np. 12' : 'bez końca';
+    $('#trialField').hidden = !k.trial;
+    updateSummary();
+  }
+
+  // „Razem 20 × 249 zł = 4980 zł · ostatnia rata 18 lipca 2027” pod polami formularza.
+  function updateSummary() {
+    const el = $('#formSummary');
+    const count = parseInt(form.count.value, 10);
+    const amount = C.parseAmount(form.amount.value);
+    if (!(count > 0 && count <= C.MAX_COUNT) || !C.parseDate(form.date.value)) { el.hidden = true; return; }
+    const draft = { count, date: form.date.value, cycle: form.cycle.value, status: 'active' };
+    const last = C.lastPayment(draft);
+    const unit = formKind() === 'installment' ? 'ostatnia rata' : 'ostatnia płatność';
+    el.innerHTML = (Number.isFinite(amount)
+      ? `Razem: ${count} × ${esc(money(amount, form.currency.value))} = <b>${esc(money(amount * count, form.currency.value))}</b> · `
+      : '') + `${unit}: <b>${esc(fmt.full.format(last))}</b>`;
+    el.hidden = false;
+    const sub = editingId && data.subscriptions.find((s) => s.id === editingId);
+    const stale = sub && C.isLimited(sub) && (sub.count !== count || sub.date !== form.date.value || sub.cycle !== form.cycle.value);
+    $('#scheduleBox').classList.toggle('stale', !!stale);
+  }
+
+  // Harmonogram w oknie edycji — tylko dla zapisanych pozycji z liczbą płatności.
+  function renderSchedule() {
+    const box = $('#scheduleBox');
+    const sub = editingId && data.subscriptions.find((s) => s.id === editingId);
+    if (!sub || !C.isLimited(sub)) { box.hidden = true; return; }
+    const t0 = C.today();
+    const rows = C.schedule(sub);
+    const paid = C.paidCount(sub);
+    const late = C.overdue(sub, t0);
+    $('#scheduleSum').innerHTML = `Opłacone <b>${paid} z ${sub.count}</b> · zostało ${esc(money(C.remainingAmount(sub, data.settings)))}`;
+    $('#scheduleProgress').outerHTML = progressBar(sub).replace('class="progress"', 'class="progress" id="scheduleProgress"');
+    $('#scheduleList').innerHTML = rows.map((r) => {
+      const isLate = !r.paid && r.date < t0;
+      const rel = r.paid ? '' : isLate ? `zaległa · ${relDays(C.diffDays(t0, r.date))}` : relDays(C.diffDays(t0, r.date));
+      return `<li class="sched-row${r.paid ? ' paid' : ''}${isLate ? ' late' : ''}">
+        <span class="sched-n">${r.n}</span>
+        <span class="sched-date">${esc(fmt.full.format(r.date))}${rel ? `<small>${rel}</small>` : ''}</span>
+        <span class="sched-amount">${esc(money(sub.amount, sub.currency))}</span>
+        ${paidToggle(sub, r.n, r.date, true)}
+      </li>`;
+    }).join('') + (late.length > 1
+      ? `<li class="sched-actions"><button type="button" class="btn sm" data-action="pay-overdue">${ICONS.check}Oznacz ${late.length} zaległe jako opłacone</button></li>`
+      : '');
+    box.hidden = false;
+  }
+
   function initForm() {
+    $('#kindRow').innerHTML = Object.entries(C.KINDS).map(([k, v]) =>
+      `<label class="kind-opt"><input type="radio" name="kind" value="${k}"><span>${v}</span></label>`).join('');
     form.currency.innerHTML = C.CURRENCIES.map((c) => `<option>${c}</option>`).join('');
     form.cycle.innerHTML = Object.entries(C.CYCLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
     form.status.innerHTML = Object.entries(C.STATUSES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
@@ -761,13 +948,17 @@
     form.reset();
     $('#formError').hidden = true;
     $$('[aria-invalid]', form).forEach((el) => el.removeAttribute('aria-invalid'));
-    $('#subDialogTitle').textContent = sub ? 'Edytuj subskrypcję' : 'Nowa subskrypcja';
+    $('#subDialogTitle').textContent = sub ? 'Edytuj pozycję' : 'Nowa pozycja';
     $('#deleteBtn').hidden = !sub;
     const s = sub || {
+      kind: 'subscription', count: 0,
       name: '', amount: '', currency: data.settings.baseCurrency, cycle: 'monthly', date: C.toISODate(C.today()),
       category: '', paymentMethod: '', status: 'active', trialEnd: '', url: '', notes: '',
       color: data.subscriptions.length % C.COLOR_COUNT,
     };
+    const kindRadio = form.querySelector(`input[name="kind"][value="${s.kind || 'subscription'}"]`);
+    if (kindRadio) kindRadio.checked = true;
+    form.count.value = s.count > 0 ? String(s.count) : '';
     form.name.value = s.name;
     form.amount.value = s.amount === '' ? '' : String(s.amount).replace('.', ',');
     form.currency.value = s.currency;
@@ -781,8 +972,18 @@
     form.notes.value = s.notes;
     const radio = form.querySelector(`input[name="color"][value="${s.color}"]`);
     if (radio) radio.checked = true;
+    updateKindUI();
+    renderSchedule();
     dlg.showModal();
     if (!sub) form.name.focus();
+    // Przewiń harmonogram tak, by widać było ostatnią opłaconą i pierwszą nieopłaconą ratę.
+    const list = $('#scheduleList');
+    const firstOpen = $('.sched-row:not(.paid)', list);
+    if (sub && firstOpen) {
+      const prev = firstOpen.previousElementSibling;
+      const anchor = prev && prev.classList.contains('sched-row') ? prev : firstOpen;
+      list.scrollTop += anchor.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
   }
 
   function formError(msg, field) {
@@ -798,13 +999,20 @@
     const name = form.name.value.trim();
     const amount = C.parseAmount(form.amount.value);
     const url = form.url.value.trim();
+    const kind = formKind();
+    const countRaw = form.count.value.trim();
+    const count = countRaw ? Number(countRaw) : 0;
     if (!name) return formError('Podaj nazwę.', form.name);
     if (!Number.isFinite(amount) || amount < 0) return formError('Podaj kwotę, np. 29,99.', form.amount);
     if (!C.parseDate(form.date.value)) return formError('Wybierz datę płatności.', form.date);
+    if (kind === 'installment' && !countRaw) return formError('Podaj liczbę rat, np. 12.', form.count);
+    if (countRaw && !(Number.isInteger(count) && count >= 1 && count <= C.MAX_COUNT)) return formError(`Liczba płatności musi być liczbą od 1 do ${C.MAX_COUNT}.`, form.count);
     if (url && !/^https?:\/\//i.test(url)) return formError('Link musi zaczynać się od https://', form.url);
     const now = C.nowISO();
     const colorInput = form.querySelector('input[name="color"]:checked');
     const values = {
+      kind,
+      count,
       name,
       amount: C.round2(amount),
       currency: form.currency.value,
@@ -813,13 +1021,22 @@
       category: form.category.value.trim(),
       paymentMethod: form.paymentMethod.value.trim(),
       status: form.status.value,
-      trialEnd: C.parseDate(form.trialEnd.value) ? form.trialEnd.value : '',
+      trialEnd: KIND_UI[kind].trial && C.parseDate(form.trialEnd.value) ? form.trialEnd.value : '',
       url,
       notes: form.notes.value.trim(),
       color: colorInput ? Number(colorInput.value) : 0,
       updatedAt: now,
     };
     const id = editingId;
+    const prev = id ? data.subscriptions.find((s) => s.id === id) : null;
+    // Raty, które już trwają: wcześniejsze uznajemy za opłacone (można to odznaczyć w harmonogramie).
+    let autoPaid = 0;
+    if (!count) values.paid = [];
+    else if (!prev || !C.isLimited(prev)) { values.paid = C.paidBefore(values); autoPaid = values.paid.length; }
+    else values.paid = prev.paid.filter((n) => n <= count);
+    const unit = kind === 'installment' ? plural(autoPaid, 'wcześniejszą ratę', 'wcześniejsze raty', 'wcześniejszych rat')
+      : plural(autoPaid, 'wcześniejszą płatność', 'wcześniejsze płatności', 'wcześniejszych płatności');
+    const msg = (id ? 'Zapisano zmiany' : `Dodano: ${name}`) + (autoPaid ? ` · ${autoPaid} ${unit} oznaczono jako opłacone` : '');
     commit((d) => {
       if (id) {
         const i = d.subscriptions.findIndex((s) => s.id === id);
@@ -827,7 +1044,7 @@
       } else {
         d.subscriptions.push(Object.assign({ id: C.uid(), createdAt: now }, values));
       }
-    }, id ? 'Zapisano zmiany' : `Dodano: ${name}`);
+    }, msg);
     dlg.close();
     if (values.currency !== data.settings.baseCurrency) maybeRefreshRates();
   });
@@ -862,14 +1079,18 @@
 
   function exportCSV() {
     const st = data.settings;
-    const head = ['Nazwa', 'Kwota', 'Waluta', 'Cykl', 'Data płatności', 'Następna płatność', 'Miesięcznie (' + st.baseCurrency + ')', 'Rocznie (' + st.baseCurrency + ')', 'Kategoria', 'Metoda płatności', 'Status', 'Okres próbny do', 'Link', 'Notatki'];
+    const head = ['Nazwa', 'Rodzaj', 'Kwota', 'Waluta', 'Cykl', 'Data płatności', 'Liczba płatności', 'Opłacone', 'Do spłaty (' + st.baseCurrency + ')', 'Następna płatność', 'Miesięcznie (' + st.baseCurrency + ')', 'W ciągu roku (' + st.baseCurrency + ')', 'Kategoria', 'Metoda płatności', 'Status', 'Okres próbny do', 'Link', 'Notatki'];
     const num = (v) => C.round2(v).toFixed(2).replace('.', ',');
     const cell = (v) => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const rows = data.subscriptions.map((s) => {
       const next = C.nextPayment(s);
-      return [s.name, num(s.amount), s.currency, C.CYCLES[s.cycle].label, s.date, next ? C.toISODate(next) : '',
-        s.status === 'active' ? num(C.monthlyCost(s, st)) : '', s.status === 'active' ? num(C.yearlyCost(s, st)) : '',
-        s.category, s.paymentMethod, C.STATUSES[s.status], s.trialEnd, s.url, s.notes];
+      const limited = C.isLimited(s);
+      const running = C.isRunning(s);
+      return [s.name, C.KINDS[s.kind], num(s.amount), s.currency, C.CYCLES[s.cycle].label, s.date,
+        limited ? s.count : '', limited ? C.paidCount(s) : '', limited ? num(C.remainingAmount(s, st)) : '',
+        next ? C.toISODate(next) : '',
+        running ? num(C.monthlyCost(s, st)) : '', running ? num(C.yearlyCost(s, st)) : '',
+        s.category, s.paymentMethod, C.isFinished(s) ? 'Spłacona' : C.STATUSES[s.status], s.trialEnd, s.url, s.notes];
     });
     const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(';')).join('\r\n');
     download(`subskrypcje-${stampName()}.csv`, csv, 'text/csv;charset=utf-8');
@@ -901,9 +1122,47 @@
 
   /* ---------- Zdarzenia ---------- */
 
+  // Odhacza / cofa ratę i przywraca fokus na ten sam przełącznik po przerysowaniu.
+  function setPaid(id, numbers, value) {
+    const sub = data.subscriptions.find((s) => s.id === id);
+    if (!sub || !numbers.length) return;
+    let paid = sub.paid;
+    for (const n of numbers) paid = C.togglePaid({ ...sub, paid }, n, value);
+    const finished = paid.length >= sub.count;
+    const unit = sub.kind === 'installment' ? 'Rata' : 'Płatność';
+    const msg = numbers.length > 1 ? `Oznaczono ${numbers.length} jako opłacone`
+      : value === false ? `${unit} ${numbers[0]} z ${sub.count}: cofnięto „opłacona”`
+      : finished ? `🎉 ${sub.name}: wszystko spłacone!`
+      : `${unit} ${numbers[0]} z ${sub.count} opłacona`;
+    commit((d) => {
+      const s = d.subscriptions.find((x) => x.id === id);
+      if (s) { s.paid = paid; s.updatedAt = C.nowISO(); }
+    }, msg);
+    if (dlg.open && editingId === id) renderSchedule();
+  }
+
+  function refocusToggle(id, n) {
+    const sel = `.paid-toggle[data-id="${CSS.escape(id)}"][data-n="${n}"]`;
+    const el = (dlg.open ? dlg : document).querySelector(sel);
+    if (el) el.focus({ preventScroll: true });
+  }
+
   const actions = {
     add: () => openForm(null),
     edit: (el) => openForm(el.dataset.id),
+    'toggle-paid': (el) => {
+      const id = el.dataset.id;
+      const n = Number(el.dataset.n);
+      const sub = data.subscriptions.find((s) => s.id === id);
+      if (!sub) return;
+      const hadFocus = document.activeElement === el;
+      setPaid(id, [n], !sub.paid.includes(n));
+      if (hadFocus) refocusToggle(id, n);
+    },
+    'pay-overdue': () => {
+      const sub = editingId && data.subscriptions.find((s) => s.id === editingId);
+      if (sub) setPaid(sub.id, C.overdue(sub).map((r) => r.n), true);
+    },
     'close-dialog': () => dlg.close(),
     'delete-sub': () => editingId && deleteSub(editingId),
     'load-sample': () => commit((d) => { d.subscriptions = C.sampleSubscriptions(); }, 'Wczytano przykładowe dane — możesz je potem usunąć w Ustawieniach.'),
@@ -932,8 +1191,8 @@
     },
     nbp: () => fetchNbpRates(true),
     'export-ics': () => {
-      const active = data.subscriptions.filter(C.isActive);
-      if (!active.length) { toast('Brak aktywnych subskrypcji do eksportu.', 'error'); return; }
+      const active = data.subscriptions.filter(C.isRunning);
+      if (!active.length) { toast('Brak aktywnych pozycji do eksportu.', 'error'); return; }
       download(`subskrypcje-${stampName()}.ics`, C.buildICS(data.subscriptions, data.settings), 'text/calendar;charset=utf-8');
       toast('Pobrano plik kalendarza');
     },
@@ -1010,9 +1269,18 @@
     if (e.target.id === 'q') { ui.q = e.target.value; renderListBody(); }
   });
 
+  form.addEventListener('input', (e) => {
+    if (['amount', 'count', 'date'].includes(e.target.name)) updateSummary();
+  });
+  form.addEventListener('change', (e) => {
+    if (e.target.name === 'kind') updateKindUI();
+    else if (['cycle', 'currency', 'date', 'count'].includes(e.target.name)) updateSummary();
+  });
+
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.id === 'catFilter') { ui.category = t.value; saveUi(); renderListBody(); }
+    else if (t.id === 'kindFilter') { ui.kind = t.value; saveUi(); renderListBody(); }
     else if (t.id === 'sortBy') { ui.sort = t.value; saveUi(); renderListBody(); }
     else if (t.id === 'themeSel') {
       ui.theme = t.value;
