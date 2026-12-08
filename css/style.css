@@ -642,6 +642,25 @@ dialog.sheet > form { display: flex; flex-direction: column; width: 100%; max-he
 .loan-meta b { color: var(--text); font-variant-numeric: tabular-nums; }
 .loan-next { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 8px 14px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-2); background: var(--surface); }
 
+/* Karta „Opłaty stałe” */
+.bills-card { margin-top: 16px; }
+.grid-2 > .bills-card, .grid-2 > .loans-card { margin-top: 0; }
+.grid-2 > .loans-card .loans { grid-template-columns: minmax(0, 1fr); }
+.bill-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 8px;
+  margin: 0 -8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.bill-row:hover { background: var(--surface-2); }
+.bill-row + .bill-row { border-top: 1px solid var(--border); border-radius: 0; }
+.bill-row.is-paid .pay-amount { color: var(--text-2); }
+.pay-when.late { color: var(--critical-text); font-weight: 600; }
+
 /* Raty na liście najbliższych płatności */
 .pay-row.tracked { grid-template-columns: 52px 10px minmax(0, 1fr) auto auto; }
 .pay-row.is-paid .pay-amount { color: var(--text-2); text-decoration: line-through; text-decoration-color: var(--text-3); }
@@ -667,6 +686,7 @@ dialog.sheet > form { display: flex; flex-direction: column; width: 100%; max-he
 .sched-date { font-size: 14px; display: flex; flex-direction: column; min-width: 0; }
 .sched-date small { font-size: 12px; color: var(--text-2); }
 .sched-amount { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sched-n.wide { width: auto; min-width: 38px; padding: 0 7px; border-radius: 999px; text-transform: lowercase; }
 .sched-row.paid .sched-n { background: var(--good-soft); color: var(--good-text); }
 .sched-row.paid .sched-date, .sched-row.paid .sched-amount { color: var(--text-2); }
 .sched-row.late .sched-date small { color: var(--critical-text); font-weight: 600; }
@@ -773,6 +793,8 @@ dialog.sheet > form { display: flex; flex-direction: column; width: 100%; max-he
   .seg { width: 100%; overflow-x: auto; }
   .seg button { flex: 1; padding: 6px 7px; font-size: 12.5px; }
   .pay-row.tracked { grid-template-columns: 46px 8px minmax(0, 1fr) auto auto; gap: 9px; }
+  .bill-row { grid-template-columns: 8px minmax(0, 1fr) auto; gap: 10px; }
+  .bill-row .paid-toggle { grid-column: 2 / -1; justify-self: start; }
   .loan-next { flex-wrap: wrap; }
   .sched-row { grid-template-columns: 26px minmax(0, 1fr) auto; }
   .sched-amount { display: none; }

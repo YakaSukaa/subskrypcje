@@ -102,6 +102,9 @@
   const isActive = (sub) => (sub.status || 'active') === 'active';
   // Ograniczona liczba płatności (raty): `date` to wtedy data PIERWSZEJ płatności.
   const isLimited = (sub) => Number.isInteger(sub.count) && sub.count > 0;
+  // Płatności odhaczane ręcznie („opłacona / do zapłaty”): raty i opłaty stałe. Subskrypcje pobierają się same.
+  const isTracked = (sub) => isLimited(sub) || sub.kind === 'bill';
+  const MAX_PAID_INDEX = 100000;
 
   // k-ta płatność licząc od daty bazowej (zawsze od bazy — bez „dryfu” dnia miesiąca).
   function occurrence(sub, k) {
@@ -122,15 +125,13 @@
     return k;
   }
 
-  // Najbliższa płatność >= from. Dla rat: najbliższa NIEOPŁACONA (zaległe pokazują się osobno).
+  // Najbliższa płatność >= from. Dla odhaczanych: najbliższa NIEOPŁACONA (zaległe pokazują się osobno).
   function nextPayment(sub, from) {
     if (!isActive(sub) || !parseDate(sub.date)) return null;
-    const f = from || today();
-    if (isLimited(sub)) {
-      const row = schedule(sub).find((r) => !r.paid && r.date >= f);
-      return row ? row.date : null;
-    }
-    return occurrence(sub, firstIndexOnOrAfter(sub, f));
+    let k = firstIndexOnOrAfter(sub, from || today());
+    const paid = paidSet(sub);
+    for (let i = 0; i < 1000 && paid.has(k + 1); i++) k++;
+    return isLimited(sub) && k >= sub.count ? null : occurrence(sub, k);
   }
 
   // Płatności w przedziale [start, end] (włącznie) z numerem płatności n (1, 2, 3…).
@@ -147,10 +148,10 @@
 
   const occurrencesBetween = (sub, start, end) => numberedBetween(sub, start, end).map((o) => o.date);
 
-  /* ---------- Raty: opłacone / nieopłacone ---------- */
-  // Raty odhacza się ręcznie: sub.paid to lista numerów opłaconych rat (1…count).
+  /* ---------- Raty i opłaty stałe: opłacone / nieopłacone ---------- */
+  // sub.paid to lista numerów opłaconych płatności (1 = termin w dniu `date`, 2 = następny…).
 
-  const paidSet = (sub) => new Set(isLimited(sub) && Array.isArray(sub.paid) ? sub.paid : []);
+  const paidSet = (sub) => new Set(isTracked(sub) && Array.isArray(sub.paid) ? sub.paid : []);
 
   // Pełny harmonogram rat: numer, data i czy opłacona.
   function schedule(sub) {
@@ -171,27 +172,63 @@
   // Aktywna i jeszcze niespłacona — tylko takie wliczają się do podsumowań.
   const isRunning = (sub) => isActive(sub) && !isFinished(sub);
 
-  // Raty z terminem przed `ref`, których nie odhaczono.
+  // Terminy przed `ref`, których nie odhaczono ({ date, n }).
   function overdue(sub, ref) {
-    if (!isActive(sub)) return [];
-    const r = ref || today();
-    return schedule(sub).filter((x) => !x.paid && x.date < r);
+    if (!isTracked(sub) || !isActive(sub) || !parseDate(sub.date)) return [];
+    const paid = paidSet(sub);
+    return numberedBetween(sub, parseDate(sub.date), addDays(ref || today(), -1)).filter((x) => !paid.has(x.n));
   }
 
   function lastPayment(sub) {
     return isLimited(sub) && parseDate(sub.date) ? occurrence(sub, sub.count - 1) : null;
   }
 
-  // Zwraca nową listę opłaconych rat z przełączoną ratą n.
+  const validPaidIndex = (sub, x) => Number.isInteger(x) && x >= 1 && x <= (isLimited(sub) ? sub.count : MAX_PAID_INDEX);
+
+  // Zwraca nową listę opłaconych z przełączoną płatnością n.
   function togglePaid(sub, n, value) {
     const set = paidSet(sub);
     const on = value == null ? !set.has(n) : !!value;
     if (on) set.add(n); else set.delete(n);
-    return [...set].filter((x) => x >= 1 && x <= sub.count).sort((a, b) => a - b);
+    return [...set].filter((x) => validPaidIndex(sub, x)).sort((a, b) => a - b);
   }
 
-  // Numery rat z terminem przed `ref` — przy dodawaniu rat, które już trwają, uznajemy je za opłacone.
-  const paidBefore = (sub, ref) => schedule(sub).filter((x) => x.date < (ref || today())).map((x) => x.n);
+  // Numery terminów przed `ref` — przy dodawaniu rat/opłat, które już trwają, uznajemy je za opłacone.
+  function paidBefore(sub, ref) {
+    if (!isTracked(sub) || !parseDate(sub.date)) return [];
+    const r = ref || today();
+    const max = isLimited(sub) ? sub.count : 5000;
+    const out = [];
+    for (let k = 0; k < max && occurrence(sub, k) < r; k++) out.push(k + 1);
+    return out;
+  }
+
+  /*
+   * Po zmianie daty lub cyklu opłaty stałej: przenieś „opłacone” na terminy z tego samego miesiąca
+   * (dla cykli tygodniowych — z tego samego dnia). Raty zachowują numery (opłacone 5 rat to dalej 5 rat).
+   */
+  function remapPaid(prev, next, ref) {
+    if (!isTracked(next)) return [];
+    const old = [...paidSet(prev)].filter((n) => validPaidIndex(prev, n));
+    if (isLimited(next)) return old.filter((n) => validPaidIndex(next, n)).sort((a, b) => a - b);
+    const prevBase = parseDate(prev.date);
+    if (!prevBase || !parseDate(next.date)) return [];
+    const weekly = cycleOf(next).unit === 'week';
+    const key = (d) => (weekly ? toISODate(d) : `${d.getFullYear()}-${d.getMonth()}`);
+    const out = new Set();
+    if (old.length) {
+      const dates = old.map((n) => occurrence(prev, n - 1));
+      const wanted = new Set(dates.map(key));
+      const from = addDays(new Date(Math.min(...dates)), -40);
+      const to = addDays(new Date(Math.max(...dates)), 40);
+      for (const x of numberedBetween({ ...next, status: 'active' }, from, to)) if (wanted.has(key(x.date))) out.add(x.n);
+    }
+    // Terminy sprzed dotychczasowego początku (data przesunięta wstecz) nie były śledzone — uznajemy je za opłacone.
+    const cutoff = weekly ? prevBase : new Date(prevBase.getFullYear(), prevBase.getMonth(), 1);
+    const r = ref || today();
+    for (const n of paidBefore(next, cutoff < r ? cutoff : r)) out.add(n);
+    return [...out].sort((a, b) => a - b);
+  }
 
   /* ---------- Pieniądze ---------- */
 
@@ -228,9 +265,10 @@
     for (const sub of subs) {
       const amount = chargeInBase(sub, settings);
       const limited = isLimited(sub);
+      const tracked = isTracked(sub);
       const paid = paidSet(sub);
       for (const { date, n } of numberedBetween(sub, start, end)) {
-        out.push({ date, sub, amount, n, paid: limited ? paid.has(n) : null, last: limited && n === sub.count });
+        out.push({ date, sub, amount, n, paid: tracked ? paid.has(n) : null, last: limited && n === sub.count });
       }
     }
     out.sort((a, b) => a.date - b.date || b.amount - a.amount || a.sub.name.localeCompare(b.sub.name, 'pl'));
@@ -290,14 +328,17 @@
     const amount = parseAmount(s.amount);
     const created = s.createdAt || nowISO();
     const str = (v) => String(v == null ? '' : v).trim();
-    const count = parseInt(s.count, 10);
+    const rawCount = parseInt(s.count, 10);
+    const count = rawCount > 0 && rawCount <= MAX_COUNT ? rawCount : 0;
+    const kind = KINDS[s.kind] ? s.kind : 'subscription';
+    const shape = { kind, count };
     return {
       id: str(s.id) || uid(),
       name,
-      kind: KINDS[s.kind] ? s.kind : 'subscription',
-      count: count > 0 && count <= MAX_COUNT ? count : 0,
-      paid: count > 0 && count <= MAX_COUNT && Array.isArray(s.paid)
-        ? [...new Set(s.paid.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= count))].sort((a, b) => a - b)
+      kind,
+      count,
+      paid: isTracked(shape) && Array.isArray(s.paid)
+        ? [...new Set(s.paid.map(Number).filter((n) => validPaidIndex(shape, n)))].sort((a, b) => a - b)
         : [],
       amount: Number.isFinite(amount) && amount >= 0 ? round2(amount) : 0,
       currency: CURRENCIES.includes(s.currency) ? s.currency : 'PLN',
@@ -514,11 +555,15 @@
       { name: 'Duolingo Super', amount: 239.99, cycle: 'yearly', date: d(40), category: 'Prasa i edukacja', status: 'cancelled', color: 2 },
       { name: 'Max', amount: 29.99, cycle: 'monthly', date: d(5), category: 'Streaming', trialEnd: d(4), paymentMethod: 'Karta Visa', color: 3 },
       { name: 'Laptop (raty 0%)', kind: 'installment', count: 20, amount: 249, cycle: 'monthly', date: m(-5, 18), category: 'Raty i kredyty', paymentMethod: 'Przelew', color: 1 },
+      // Zapłacone z góry (przelew przed terminem) — tak wygląda odhaczona opłata stała.
+      { name: 'Mieszkanie', kind: 'bill', amount: 2100, cycle: 'monthly', date: m(0, 16), category: 'Dom', paymentMethod: 'Przelew', color: 0, paidAhead: true },
+      { name: 'Prąd', kind: 'bill', amount: 180, cycle: 'monthly', date: m(-1, 25), category: 'Dom', paymentMethod: 'Przelew', color: 3 },
       { name: 'Czesne — studia', kind: 'installment', count: 10, amount: 690, cycle: 'monthly', date: toISODate(new Date(t.getMonth() >= 9 ? t.getFullYear() : t.getFullYear() - 1, 9, 10)), category: 'Studia i kursy', paymentMethod: 'Przelew', color: 6 },
     ];
     return rows.map((r, i) => {
       const s = normalizeSub(Object.assign({ id: uid(), currency: 'PLN', createdAt: stamp, updatedAt: stamp }, r), i);
-      if (isLimited(s)) s.paid = paidBefore(s, t);
+      if (isTracked(s)) s.paid = paidBefore(s, t);
+      if (r.paidAhead) s.paid = togglePaid(s, s.paid.length + 1, true);
       return s;
     });
   }
@@ -527,8 +572,8 @@
     CYCLES, STATUSES, KINDS, MAX_COUNT, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, COLOR_COUNT,
     uid, nowISO, round2, sum, parseAmount,
     parseDate, toISODate, today, daysInMonth, addDays, diffDays, addMonthsClamped,
-    isActive, isLimited, occurrence, nextPayment, occurrencesBetween, paymentsBetween,
-    schedule, paidCount, remainingCount, isFinished, isRunning, overdue, lastPayment, togglePaid, paidBefore,
+    isActive, isLimited, isTracked, occurrence, nextPayment, occurrencesBetween, numberedBetween, paymentsBetween,
+    schedule, paidCount, remainingCount, isFinished, isRunning, overdue, lastPayment, togglePaid, paidBefore, remapPaid,
     rateOf, convert, toBase, chargeInBase, monthlyCost, yearlyCost, remainingAmount, totals, byCategory, formatMoney,
     defaultSettings, normalizeSub, normalizeData, mergeData,
     buildICS, icsFold, utf8ToBase64, base64ToUtf8, sampleSubscriptions,

@@ -6,8 +6,11 @@ Prywatna aplikacja webowa do ogarnięcia cyklicznych płatności: Netflix, Spoti
 - **Raty**: harmonogram wszystkich rat, przy każdej przełącznik **opłacona / do zapłaty**, pasek postępu
   („opłacone 6 z 20”), kwota pozostała do spłaty i data ostatniej raty. Nieodhaczona rata po terminie
   pokazuje się jako zaległa. Przy dodawaniu rat, które już trwają, wcześniejsze raty są od razu oznaczane jako opłacone.
+- **Opłaty stałe**: wpisujesz termin (np. mieszkanie do 16. dnia miesiąca), a gdy zapłacisz — nawet wcześniej —
+  odhaczasz ten miesiąc przełącznikiem. Karta „Opłaty stałe” na przeglądzie pokazuje, co w tym miesiącu już opłacone,
+  a nieodhaczony termin po terminie pokazuje się jako zaległy.
 - **Przegląd**: ile wydajesz średnio miesięcznie i w ciągu roku, ile zostało do spłaty, ile w bieżącym miesiącu (i ile jeszcze do zapłaty), najbliższe płatności, wydatki według kategorii
-- **Alerty**: zaległa rata, płatność za X dni, koniec okresu próbnego (żeby zdążyć zrezygnować)
+- **Alerty**: zaległa rata lub opłata, płatność za X dni, koniec okresu próbnego (żeby zdążyć zrezygnować)
 - **Lista**: wyszukiwanie, filtry (rodzaj, aktywne / wstrzymane / anulowane, kategoria), sortowanie
 - **Kalendarz**: miesięczna siatka z płatnościami i sumą na dzień oraz na miesiąc
 - **Cykle**: co tydzień, co miesiąc, co 3 i co 6 miesięcy, co rok (31. dzień → ostatni dzień krótszego miesiąca)

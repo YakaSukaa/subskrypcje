@@ -156,7 +156,7 @@ test('paymentsBetween sortuje po dacie i liczy kwotę w walucie bazowej', () => 
 
 test('przykładowe dane są poprawne', () => {
   const s = C.sampleSubscriptions(D('2026-12-07'));
-  assert.equal(s.length, 12);
+  assert.equal(s.length, 14);
   assert.ok(s.every(Boolean));
   const laptop = s.find((x) => x.kind === 'installment' && x.count === 20);
   assert.equal(C.paidCount(laptop), 5); // raty z lipca–listopada uznane za opłacone
@@ -227,6 +227,58 @@ test('raty: normalizacja i paidBefore', () => {
   assert.equal(plain.count, 0);
   assert.deepEqual(plain.paid, []);
   assert.deepEqual(C.paidBefore(s, D('2026-02-20')), [1, 2]);
+});
+
+/* ---------- Opłaty stałe (bez końca, odhaczane co miesiąc) ---------- */
+
+const rent = (extra) => C.normalizeSub({
+  id: 'r', name: 'Mieszkanie', kind: 'bill', amount: 2000, cycle: 'monthly', date: '2026-10-16', ...extra,
+});
+
+test('opłaty stałe: zapłacone przed terminem, zaległe, następna do zapłaty', () => {
+  const st = C.normalizeData({}).settings;
+  const ref = D('2026-12-08');
+  let s = rent({ paid: [1, 2] }); // październik i listopad zapłacone
+  assert.ok(C.isTracked(s));
+  assert.deepEqual(C.overdue(s, ref), []);
+  assert.equal(iso(C.nextPayment(s, ref)), '2026-12-16');
+  // przelew 3 grudnia → grudzień odhaczony przed terminem 16.
+  s = { ...s, paid: C.togglePaid(s, 3, true) };
+  assert.equal(iso(C.nextPayment(s, ref)), '2027-01-16');
+  const p = C.paymentsBetween([s], D('2026-12-01'), D('2026-12-31'), st);
+  assert.deepEqual(p.map((x) => [iso(x.date), x.paid]), [['2026-12-16', true]]);
+  // listopad nieodhaczony → zaległy
+  const late = C.overdue(rent({ paid: [1] }), ref);
+  assert.deepEqual(late.map((x) => iso(x.date)), ['2026-11-16']);
+  // nie kończy się i nie liczy „do spłaty”
+  assert.ok(!C.isFinished(s));
+  assert.equal(C.remainingAmount(s, st), 0);
+  assert.equal(C.totals([s], st, ref).monthly, 2000);
+});
+
+test('opłaty stałe: subskrypcje nie są odhaczane, paidBefore działa bez liczby płatności', () => {
+  const sub = C.normalizeSub({ name: 'Netflix', amount: 40, date: '2026-10-05', paid: [1] });
+  assert.ok(!C.isTracked(sub));
+  assert.deepEqual(sub.paid, []);
+  assert.deepEqual(C.overdue(sub, D('2026-12-08')), []);
+  assert.deepEqual(C.paidBefore(rent(), D('2026-12-08')), [1, 2]);
+  assert.deepEqual(rent({ paid: [3, 1, -2, 'x'] }).paid, [1, 3]);
+});
+
+test('opłaty stałe: zmiana dnia terminu zachowuje „opłacone” w tych samych miesiącach', () => {
+  const prev = rent({ paid: [1, 2, 3] }); // paź, lis, gru
+  const moved = C.normalizeSub({ ...prev, date: '2026-11-10' }); // nowa baza: 10 listopada
+  // listopad i grudzień zostają opłacone (n=1 i 2 w nowym harmonogramie), październik wypada
+  assert.deepEqual(C.remapPaid(prev, moved, D('2026-12-08')), [1, 2]);
+  // data przesunięta wstecz: wcześniejsze, nieśledzone terminy uznane za opłacone, grudzień zostaje
+  const dec = rent({ date: '2026-12-16', paid: [1] });
+  assert.deepEqual(C.remapPaid(dec, { ...dec, date: '2026-10-16' }, D('2026-12-08')), [1, 2, 3]);
+  // ten sam miesiąc, inny dzień: nieopłacony listopad dalej nieopłacony
+  const nov = rent({ date: '2026-11-16', paid: [] });
+  assert.deepEqual(C.remapPaid(nov, { ...nov, date: '2026-11-10' }, D('2026-12-08')), []);
+  // raty zachowują numery
+  const inst = loan({ paid: [1, 2] });
+  assert.deepEqual(C.remapPaid(inst, { ...inst, date: '2026-11-30' }), [1, 2]);
 });
 
 test('raty: eksport .ics z COUNT, bez spłaconych', () => {

@@ -28,6 +28,7 @@
     weekdayShort: new Intl.DateTimeFormat('pl-PL', { weekday: 'short' }),
     monthYear: new Intl.DateTimeFormat('pl-PL', { month: 'long', year: 'numeric' }),
     monthName: new Intl.DateTimeFormat('pl-PL', { month: 'long' }),
+    monthShort: new Intl.DateTimeFormat('pl-PL', { month: 'short' }),
     time: new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
   };
 
@@ -76,7 +77,9 @@
   function paidToggle(sub, n, date, withLabel) {
     const on = sub.paid.includes(n);
     const late = !on && date && date < C.today();
-    const what = `${sub.name}: ${sub.kind === 'installment' ? 'rata' : 'płatność'} ${n} z ${sub.count}${date ? ', ' + fmt.full.format(date) : ''}`;
+    const what = C.isLimited(sub)
+      ? `${sub.name}: ${sub.kind === 'installment' ? 'rata' : 'płatność'} ${n} z ${sub.count}${date ? ', ' + fmt.full.format(date) : ''}`
+      : `${sub.name}: termin ${date ? fmt.full.format(date) : n}`;
     return `<button type="button" class="paid-toggle${on ? ' on' : ''}${late ? ' late' : ''}${withLabel ? ' labeled' : ''}"
         data-action="toggle-paid" data-id="${esc(sub.id)}" data-n="${n}" aria-pressed="${on}"
         aria-label="${esc(what)} — opłacona" title="${on ? 'Opłacona — kliknij, aby cofnąć' : 'Kliknij, gdy zapłacisz'}">
@@ -385,13 +388,14 @@
       if (!late.length) continue;
       const first = late[0];
       const unit = s.kind === 'installment' ? 'rata' : 'płatność';
+      const which = C.isLimited(s) ? `${first.n} z ${s.count}, termin` : 'termin';
       alerts.push(`<div class="alert critical">${ICONS.warn}<div class="alert-text">
         ${late.length === 1
-          ? `Nieopłacona ${unit} <strong>${esc(s.name)}</strong>: ${first.n} z ${s.count}, termin ${esc(fmt.day.format(first.date))} (${relDays(C.diffDays(t0, first.date))}), ${esc(money(s.amount, s.currency))}.`
-          : `<strong>${esc(s.name)}</strong>: ${late.length} ${plural(late.length, 'nieopłacona', 'nieopłacone', 'nieopłaconych')} ${unitWord(s, late.length)}, najstarsza z ${esc(fmt.day.format(first.date))}. Razem ${esc(money(s.amount * late.length, s.currency))}.`}</div>
+          ? `Nieopłacona ${unit} <strong>${esc(s.name)}</strong>: ${which} ${esc(fmt.day.format(first.date))} (${relDays(C.diffDays(t0, first.date))}), ${esc(money(s.amount, s.currency))}.`
+          : `<strong>${esc(s.name)}</strong>: ${late.length} ${plural(late.length, 'nieopłacona', 'nieopłacone', 'nieopłaconych')} ${unitWord(s, late.length)} po terminie, najstarsza z ${esc(fmt.day.format(first.date))}. Razem ${esc(money(s.amount * late.length, s.currency))}.`}</div>
         ${late.length === 1
           ? `<button class="btn sm" data-action="toggle-paid" data-id="${esc(s.id)}" data-n="${first.n}">${ICONS.check}Zapłacone</button>`
-          : `<button class="btn sm" data-action="edit" data-id="${esc(s.id)}">Pokaż raty</button>`}</div>`);
+          : `<button class="btn sm" data-action="edit" data-id="${esc(s.id)}">${s.kind === 'installment' ? 'Pokaż raty' : 'Pokaż terminy'}</button>`}</div>`);
     }
     for (const s of subs) {
       const te = C.parseDate(s.trialEnd);
@@ -453,7 +457,11 @@
 
       ${alerts.length ? `<section class="alerts">${alerts.join('')}</section>` : ''}
 
-      ${renderLoans(subs, t0)}
+      ${(() => {
+        const bills = renderBills(subs, t0);
+        const loans = renderLoans(subs, t0);
+        return bills && loans ? `<div class="grid-2">${bills}${loans}</div>` : bills + loans;
+      })()}
 
       <div class="grid-2">
         <section class="card">
@@ -495,6 +503,53 @@
       lipiec: 'lipcu', sierpień: 'sierpniu', wrzesień: 'wrześniu', październik: 'październiku', listopad: 'listopadzie', grudzień: 'grudniu',
     };
     return map[name] || name;
+  }
+
+  // Karta „Opłaty stałe”: terminy z bieżącego miesiąca (i zaległe) z przełącznikiem „opłacona”.
+  function renderBills(subs, t0) {
+    const bills = subs.filter((s) => s.kind === 'bill' && !C.isLimited(s) && s.status === 'active');
+    if (!bills.length) return '';
+    const mStart = new Date(t0.getFullYear(), t0.getMonth(), 1);
+    const mEnd = new Date(t0.getFullYear(), t0.getMonth() + 1, 0);
+    const rows = [];
+    let inMonth = 0;
+    let paidInMonth = 0;
+    for (const s of bills) {
+      const items = [...C.overdue(s, mStart), ...C.numberedBetween(s, mStart, mEnd)];
+      for (const x of items) {
+        if (x.date >= mStart) { inMonth++; if (s.paid.includes(x.n)) paidInMonth++; }
+        rows.push({ s, ...x });
+      }
+      if (!items.length) {
+        // Nic w tym miesiącu (np. opłata co kwartał) — pokaż najbliższy termin.
+        const nx = C.nextPayment(s, t0);
+        const hit = nx && C.numberedBetween(s, nx, nx)[0];
+        if (hit) rows.push({ s, ...hit, ahead: true });
+      }
+    }
+    rows.sort((a, b) => a.date - b.date || a.s.name.localeCompare(b.s.name, 'pl'));
+    const html = rows.map(({ s, date, n, ahead }) => {
+      const paid = s.paid.includes(n);
+      const dd = C.diffDays(t0, date);
+      const late = !paid && dd < 0;
+      const cls = paid ? 'paid' : late ? 'late' : dd <= data.settings.remindDays ? 'soon' : '';
+      const when = paid ? `opłacona · termin ${esc(dateWithYear(date))}`
+        : late ? `zaległa · termin ${esc(dateWithYear(date))} (${relDays(dd)})`
+        : `${ahead ? 'następny termin' : 'termin'} ${esc(dateWithYear(date))} · ${relDays(dd)}`;
+      return `<li class="bill-row${paid ? ' is-paid' : ''}" data-action="edit" data-id="${esc(s.id)}" tabindex="0" role="button">
+        <span class="dot k${s.color}"></span>
+        <span style="min-width:0"><div class="pay-name">${esc(s.name)}</div><div class="pay-when ${cls}">${when}</div></span>
+        <span class="pay-amount">${esc(money(s.amount, s.currency))}</span>
+        ${paidToggle(s, n, date, true)}
+      </li>`;
+    });
+    return `<section class="card bills-card">
+      <div class="card-head">
+        <h2>Opłaty stałe</h2>
+        <span class="muted">${inMonth ? `w ${esc(locMonth(fmt.monthName.format(t0)))}: opłacone ${paidInMonth} z ${inMonth}` : ''}</span>
+      </div>
+      <ul class="pay-list">${html.join('')}</ul>
+    </section>`;
   }
 
   // Karta „Raty i spłaty”: postęp każdej pozycji z ograniczoną liczbą płatności.
@@ -539,10 +594,11 @@
     const tracked = p.paid !== null;
     const cls = p.paid ? 'paid' : dd === 0 ? 'today' : dd <= data.settings.remindDays ? 'soon' : '';
     const foreign = p.sub.currency !== data.settings.baseCurrency;
+    const limited = C.isLimited(p.sub);
     const when = [
-      p.paid ? 'opłacona' : relDays(dd),
-      tracked ? `${p.sub.kind === 'installment' ? 'rata' : 'płatność'} ${p.n}/${p.sub.count}${p.last ? ' (ostatnia)' : ''}` : '',
-      !tracked && p.sub.paymentMethod ? esc(p.sub.paymentMethod) : '',
+      p.paid ? 'opłacona' : tracked && !limited ? `termin ${relDays(dd)}` : relDays(dd),
+      limited ? `${p.sub.kind === 'installment' ? 'rata' : 'płatność'} ${p.n}/${p.sub.count}${p.last ? ' (ostatnia)' : ''}` : '',
+      !limited && p.sub.paymentMethod ? esc(p.sub.paymentMethod) : '',
     ].filter(Boolean).join(' · ');
     return `<li class="pay-row${tracked ? ' tracked' : ''}${p.paid ? ' is-paid' : ''}" data-action="edit" data-id="${esc(p.sub.id)}" tabindex="0" role="button">
       <span class="pay-date"><b>${p.date.getDate()}</b><span>${esc(fmt.weekdayShort.format(p.date).replace('.', ''))}</span></span>
@@ -699,7 +755,8 @@
       const out = d.getMonth() !== m;
       const dayTotal = C.sum(list.map((p) => p.amount));
       const chips = list.slice(0, 3).map((p) => `<span class="chip k${p.sub.color}${p.paid ? ' paid' : ''}"><span class="dot"></span><span class="chip-name">${p.paid ? '✓ ' : ''}${esc(p.sub.name)}</span></span>`).join('');
-      const state = (p) => (p.paid === true ? ' ✓ opłacona' : p.paid === false ? ` (rata ${p.n}/${p.sub.count}, do zapłaty)` : '');
+      const state = (p) => (p.paid === true ? ' ✓ opłacona'
+        : p.paid === false ? (C.isLimited(p.sub) ? ` (rata ${p.n}/${p.sub.count}, do zapłaty)` : ' (do zapłaty)') : '');
       const tipHtml = list.length
         ? `<b>${esc(cap(fmt.dayLong.format(d)))}</b><br>` + list.map((p) => `${esc(p.sub.name)}: ${esc(money(p.sub.amount, p.sub.currency))}${state(p)}`).join('<br>') + (list.length > 1 ? `<br><b>Razem: ${esc(money(dayTotal))}</b>` : '')
         : '';
@@ -856,9 +913,9 @@
       url: 'Link (sklep, bank, uczelnia)', trial: false,
     },
     bill: {
-      name: 'np. Czynsz, prąd, czesne', amount: 'Kwota *', date: 'Data płatności *',
-      dateHint: 'Najbliższa lub pierwsza — kolejne wyliczę sam.',
-      count: 'Liczba płatności', countHint: 'Puste = bez końca. Jeśli wpiszesz liczbę, podaj datę pierwszej płatności.',
+      name: 'np. Mieszkanie, prąd, internet', amount: 'Kwota *', date: 'Termin płatności *',
+      dateHint: 'Do kiedy trzeba zapłacić, np. 16. dnia miesiąca. Kolejne terminy wyliczę sam, a gdy zapłacisz (nawet wcześniej), odhaczysz to przełącznikiem.',
+      count: 'Liczba płatności', countHint: 'Puste = bez końca. Jeśli wpiszesz liczbę, podaj termin pierwszej płatności.',
       url: 'Link (np. do konta u dostawcy)', trial: false,
     },
   };
@@ -885,6 +942,10 @@
     const el = $('#formSummary');
     const count = parseInt(form.count.value, 10);
     const amount = C.parseAmount(form.amount.value);
+    const sub = editingId && data.subscriptions.find((s) => s.id === editingId);
+    const stale = sub && C.isTracked(sub) &&
+      ((sub.count || 0) !== (count > 0 ? count : 0) || sub.date !== form.date.value || sub.cycle !== form.cycle.value);
+    $('#scheduleBox').classList.toggle('stale', !!stale);
     if (!(count > 0 && count <= C.MAX_COUNT) || !C.parseDate(form.date.value)) { el.hidden = true; return; }
     const draft = { count, date: form.date.value, cycle: form.cycle.value, status: 'active' };
     const last = C.lastPayment(draft);
@@ -893,27 +954,39 @@
       ? `Razem: ${count} × ${esc(money(amount, form.currency.value))} = <b>${esc(money(amount * count, form.currency.value))}</b> · `
       : '') + `${unit}: <b>${esc(fmt.full.format(last))}</b>`;
     el.hidden = false;
-    const sub = editingId && data.subscriptions.find((s) => s.id === editingId);
-    const stale = sub && C.isLimited(sub) && (sub.count !== count || sub.date !== form.date.value || sub.cycle !== form.cycle.value);
-    $('#scheduleBox').classList.toggle('stale', !!stale);
   }
 
-  // Harmonogram w oknie edycji — tylko dla zapisanych pozycji z liczbą płatności.
+  // Harmonogram w oknie edycji: wszystkie raty albo — dla opłat bez końca — terminy od 3 mies. wstecz do 6 mies. naprzód.
   function renderSchedule() {
     const box = $('#scheduleBox');
     const sub = editingId && data.subscriptions.find((s) => s.id === editingId);
-    if (!sub || !C.isLimited(sub)) { box.hidden = true; return; }
+    if (!sub || !C.isTracked(sub)) { box.hidden = true; return; }
     const t0 = C.today();
-    const rows = C.schedule(sub);
-    const paid = C.paidCount(sub);
+    const limited = C.isLimited(sub);
     const late = C.overdue(sub, t0);
-    $('#scheduleSum').innerHTML = `Opłacone <b>${paid} z ${sub.count}</b> · zostało ${esc(money(C.remainingAmount(sub, data.settings)))}`;
-    $('#scheduleProgress').outerHTML = progressBar(sub).replace('class="progress"', 'class="progress" id="scheduleProgress"');
+    let rows;
+    if (limited) {
+      rows = C.schedule(sub);
+      $('#scheduleTitle').textContent = sub.kind === 'installment' ? 'Harmonogram rat' : 'Harmonogram płatności';
+      $('#scheduleSum').innerHTML = `Opłacone <b>${C.paidCount(sub)} z ${sub.count}</b> · zostało ${esc(money(C.remainingAmount(sub, data.settings)))}`;
+      $('#scheduleProgress').outerHTML = progressBar(sub).replace('class="progress"', 'class="progress" id="scheduleProgress"');
+    } else {
+      const base = C.parseDate(sub.date);
+      const back = C.addMonthsClamped(t0, -3);
+      const from = back > base ? back : base;
+      const win = C.numberedBetween({ ...sub, status: 'active' }, from, C.addMonthsClamped(t0, 6));
+      rows = [...late.filter((x) => x.date < from), ...win].map((x) => ({ ...x, paid: sub.paid.includes(x.n) }));
+      $('#scheduleTitle').textContent = 'Terminy płatności';
+      $('#scheduleSum').innerHTML = late.length
+        ? `<span class="late-text">Po terminie: <b>${late.length}</b> · ${esc(money(sub.amount * late.length, sub.currency))}</span>`
+        : 'Wszystko opłacone na bieżąco';
+      $('#scheduleProgress').hidden = true;
+    }
     $('#scheduleList').innerHTML = rows.map((r) => {
       const isLate = !r.paid && r.date < t0;
       const rel = r.paid ? '' : isLate ? `zaległa · ${relDays(C.diffDays(t0, r.date))}` : relDays(C.diffDays(t0, r.date));
       return `<li class="sched-row${r.paid ? ' paid' : ''}${isLate ? ' late' : ''}">
-        <span class="sched-n">${r.n}</span>
+        <span class="sched-n${limited ? '' : ' wide'}">${limited ? r.n : esc(fmt.monthShort.format(r.date))}</span>
         <span class="sched-date">${esc(fmt.full.format(r.date))}${rel ? `<small>${rel}</small>` : ''}</span>
         <span class="sched-amount">${esc(money(sub.amount, sub.currency))}</span>
         ${paidToggle(sub, r.n, r.date, true)}
@@ -1029,11 +1102,12 @@
     };
     const id = editingId;
     const prev = id ? data.subscriptions.find((s) => s.id === id) : null;
-    // Raty, które już trwają: wcześniejsze uznajemy za opłacone (można to odznaczyć w harmonogramie).
+    // Raty/opłaty, które już trwają: wcześniejsze terminy uznajemy za opłacone (można to odznaczyć w harmonogramie).
     let autoPaid = 0;
-    if (!count) values.paid = [];
-    else if (!prev || !C.isLimited(prev)) { values.paid = C.paidBefore(values); autoPaid = values.paid.length; }
-    else values.paid = prev.paid.filter((n) => n <= count);
+    if (!C.isTracked(values)) values.paid = [];
+    else if (!prev || !C.isTracked(prev)) { values.paid = C.paidBefore(values); autoPaid = values.paid.length; }
+    else if (prev.date !== values.date || prev.cycle !== values.cycle || C.isLimited(prev) !== C.isLimited(values)) values.paid = C.remapPaid(prev, values);
+    else values.paid = C.togglePaid({ ...values, paid: prev.paid }, 0, false); // przycina do nowej liczby płatności
     const unit = kind === 'installment' ? plural(autoPaid, 'wcześniejszą ratę', 'wcześniejsze raty', 'wcześniejszych rat')
       : plural(autoPaid, 'wcześniejszą płatność', 'wcześniejsze płatności', 'wcześniejszych płatności');
     const msg = (id ? 'Zapisano zmiany' : `Dodano: ${name}`) + (autoPaid ? ` · ${autoPaid} ${unit} oznaczono jako opłacone` : '');
@@ -1128,12 +1202,16 @@
     if (!sub || !numbers.length) return;
     let paid = sub.paid;
     for (const n of numbers) paid = C.togglePaid({ ...sub, paid }, n, value);
-    const finished = paid.length >= sub.count;
-    const unit = sub.kind === 'installment' ? 'Rata' : 'Płatność';
+    const limited = C.isLimited(sub);
+    const finished = limited && paid.length >= sub.count;
+    const n = numbers[0];
+    const label = limited
+      ? `${sub.kind === 'installment' ? 'Rata' : 'Płatność'} ${n} z ${sub.count}`
+      : `${sub.name}, termin ${fmt.day.format(C.occurrence(sub, n - 1))}`;
     const msg = numbers.length > 1 ? `Oznaczono ${numbers.length} jako opłacone`
-      : value === false ? `${unit} ${numbers[0]} z ${sub.count}: cofnięto „opłacona”`
+      : value === false ? `${label}: cofnięto „opłacona”`
       : finished ? `🎉 ${sub.name}: wszystko spłacone!`
-      : `${unit} ${numbers[0]} z ${sub.count} opłacona`;
+      : `${label}: opłacona`;
     commit((d) => {
       const s = d.subscriptions.find((x) => x.id === id);
       if (s) { s.paid = paid; s.updatedAt = C.nowISO(); }
