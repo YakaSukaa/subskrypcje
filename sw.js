@@ -1,16 +1,19 @@
 /*
  * Service worker: aplikacja działa offline i da się ją „zainstalować” na telefonie.
  * Strategia „najpierw sieć” — po każdej aktualizacji w repo od razu widać nową wersję.
+ * cache: 'no-cache' omija pamięć podręczną przeglądarki (GitHub Pages: max-age=600),
+ * żeby nie mieszać nowego CSS ze starym JS. Przy każdym wydaniu podbij CACHE
+ * i parametr ?v= w index.html.
  * Zapytania do GitHuba i NBP nie są przechwytywane.
  */
-const CACHE = 'subskrypcje-v5';
+const CACHE = 'subskrypcje-v6';
 const ASSETS = [
   './', './index.html', './css/style.css', './js/core.js', './js/sync.js', './js/app.js',
   './icon.svg', './manifest.webmanifest', './icons/icon-192.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -25,7 +28,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request.url, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
