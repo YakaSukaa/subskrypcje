@@ -11,7 +11,7 @@ Prywatna aplikacja webowa do ogarnięcia cyklicznych płatności: Netflix, Spoti
   a nieodhaczony termin po terminie pokazuje się jako zaległy.
 - **Przegląd**: ile wydajesz średnio miesięcznie i w ciągu roku, ile zostało do spłaty, ile w bieżącym miesiącu (i ile jeszcze do zapłaty), najbliższe płatności, wydatki według kategorii
 - **Alerty**: zaległa rata lub opłata, płatność za X dni, koniec okresu próbnego (żeby zdążyć zrezygnować)
-- **Lista**: wyszukiwanie, filtry (rodzaj, aktywne / wstrzymane / anulowane, kategoria), sortowanie
+- **Lista**: wyszukiwanie, filtry (rodzaj, aktywne / wstrzymane / anulowane, kategoria), sortowanie; przy ratach i opłatach stałych przełącznik bieżącego terminu
 - **Kalendarz**: miesięczna siatka z płatnościami i sumą na dzień oraz na miesiąc
 - **Cykle**: co tydzień, co miesiąc, co 3 i co 6 miesięcy, co rok (31. dzień → ostatni dzień krótszego miesiąca)
 - **Waluty**: PLN, EUR, USD, GBP i inne, z kursami średnimi NBP pobieranymi automatycznie

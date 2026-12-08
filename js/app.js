@@ -666,6 +666,33 @@
     return list;
   }
 
+  /*
+   * Bieżący termin odhaczanej pozycji (do przełącznika na liście): najstarszy zaległy,
+   * a jeśli nie ma — termin z tego miesiąca (także już opłacony, żeby było widać „Opłacona”),
+   * a jeśli w tym miesiącu nic nie przypada — najbliższy nieopłacony.
+   */
+  function currentTerm(s, t0) {
+    if (!C.isTracked(s) || s.status !== 'active' || C.isFinished(s)) return null;
+    const late = C.overdue(s, t0);
+    if (late.length) return late[0];
+    const inMonth = C.numberedBetween(s, new Date(t0.getFullYear(), t0.getMonth(), 1), new Date(t0.getFullYear(), t0.getMonth() + 1, 0));
+    if (inMonth.length) return inMonth.find((x) => !s.paid.includes(x.n)) || inMonth[inMonth.length - 1];
+    const nx = C.nextPayment(s, t0);
+    return nx ? C.numberedBetween(s, nx, nx)[0] : null;
+  }
+
+  function termRow(s, t0) {
+    const term = currentTerm(s, t0);
+    if (!term) return '';
+    const paid = s.paid.includes(term.n);
+    const dd = C.diffDays(t0, term.date);
+    const label = C.isLimited(s)
+      ? `${s.kind === 'installment' ? 'rata' : 'płatność'} ${term.n} z ${s.count} · ${esc(dateWithYear(term.date))}`
+      : `${esc(cap(fmt.monthName.format(term.date)))} · termin ${esc(dateWithYear(term.date))}`;
+    const rel = paid ? '' : dd < 0 ? ` (${relDays(dd)})` : ` · ${relDays(dd)}`;
+    return `<div class="row-pay">${paidToggle(s, term.n, term.date, true)}<span class="row-pay-text${!paid && dd < 0 ? ' late-text' : ''}">${label}${rel}</span></div>`;
+  }
+
   function renderListBody() {
     const body = $('#listBody');
     if (!body) return;
@@ -707,6 +734,7 @@
             ${s.url ? `<a class="sub-link" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="Otwórz stronę konta" data-stop>${ICONS.link}</a>` : ''}</span>
           <div class="sub-meta">${meta || '&nbsp;'}<span class="next-inline">${next ? `${meta ? ' · ' : ''}${nextRel}` : ''}</span></div>
           ${limited && !finished ? progressBar(s) : ''}
+          ${termRow(s, t0)}
         </span>
         <span class="sub-cycle">${esc(C.CYCLES[s.cycle].label)}${limited ? `<br>${s.count} ${unitWord(s, s.count)}` : ''}</span>
         <span class="sub-next"><span>${nextTxt}</span><small>${nextRel}</small></span>

@@ -614,6 +614,8 @@ dialog.sheet > form { display: flex; flex-direction: column; width: 100%; max-he
 .progress { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .progress > span { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--good); transition: width .25s; }
 .sub-row .progress { height: 5px; margin-top: 7px; max-width: 260px; }
+.row-pay { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+.row-pay-text { font-size: 13px; color: var(--text-2); }
 .late-text { color: var(--critical-text); }
 
 /* Karta „Raty i spłaty” na przeglądzie */
